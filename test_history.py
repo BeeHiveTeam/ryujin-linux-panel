@@ -1,10 +1,12 @@
 import csv
 import io
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
-from history_store import BUCKET, DAY, METRICS, HistoryStore
+from history_store import BUCKET, DAY, METRICS, PEAK_RADIUS, PWM_FIELDS, SENSOR_METRICS, HistoryStore
 
 
 class HistoryTests(unittest.TestCase):
@@ -17,7 +19,7 @@ class HistoryTests(unittest.TestCase):
         self.now = 20000 * DAY + 3600 + 20
 
     def test_exact_readings_survive_reopen_and_reimport(self):
-        sample = dict(zip(METRICS, [28.125, 70.875, 2700, 1900, 1200, 0, None, 1170]))
+        sample = dict(zip(METRICS, [28.125, 70.875, 2700, 1900, 1200, 0, None, 1170, 100, 30, 63]))
         sample["time"] = self.now - 4.875
         self.store.save([sample], self.now)
         self.store.close()
@@ -97,6 +99,66 @@ class HistoryTests(unittest.TestCase):
         self.store.save([{"time": self.now - i, "cpu": i} for i in range(365)], self.now)
         self.assertEqual([row["time"] for row in self.store.recent(self.now)],
                          list(range(self.now - 359, self.now + 1)))
+
+    def test_existing_database_migrates_in_place_and_old_pwm_stays_unknown(self):
+        self.path.parent.mkdir()
+        stamp = self.now - 15
+        columns = ", ".join(f"{key} REAL" for key in SENSOR_METRICS)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(f"CREATE TABLE samples (time REAL PRIMARY KEY, {columns}) WITHOUT ROWID")
+            db.execute("INSERT INTO samples(time,cpu,pump) VALUES (?,?,?)", (stamp, 80, 2760))
+        pwm = {"pump_pwm_pct": 100, "internal_pwm_pct": 0, "radiator_pwm_pct": 63}
+        self.store.save([{"time": stamp + 5, "cpu": 45, **pwm}], self.now)
+        for _ in range(2):
+            self.store.close()
+            old, new = self.store.recent(self.now)
+            self.assertEqual((old["time"], old["cpu"], old["pump"]), (stamp, 80, 2760))
+            self.assertTrue(all(old[k] is None for k in PWM_FIELDS.values()))
+            self.assertEqual({k: new[k] for k in pwm}, pwm)
+        day = self.store.day(self.now)
+        self.assertEqual(day["peaks"], [{"time": stamp, "cpu": 80}])
+        self.assertEqual(day["pwm_peaks"], [{"time": stamp + 5, "cpu": 45}])
+        bucket = day["buckets"][0]
+        self.assertEqual(bucket["first"], stamp)
+        for key in pwm:
+            self.assertEqual(bucket["pwm_span"][key], (stamp + 5, stamp + 5))
+            self.assertEqual((bucket["min"][key], bucket["max"][key]), (pwm[key], pwm[key]))
+        exported = list(csv.DictReader(io.StringIO(self.store.day_csv(self.now).decode())))
+        self.assertEqual([r["internal_pwm_pct"] for r in exported], ["", "0"])
+
+    def test_peak_window_keeps_synchronous_readings_and_bounded_raw_samples(self):
+        peak = self.now - 500
+        self.store.save([
+            {"time": peak - PEAK_RADIUS - 1}, {"time": peak - PEAK_RADIUS},
+            {"time": peak - 5, "cpu": 42, "pump": 900, "pump_pwm_pct": 20},
+            {"time": peak, "cpu": 81.5, "pump": 1300, "pump_pwm_pct": 40, "radiator_pwm_pct": 0},
+            {"time": peak + 5, "cpu": 45, "pump": 2200, "pump_pwm_pct": 100},
+            {"time": peak + PEAK_RADIUS}, {"time": peak + PEAK_RADIUS + 1},
+        ], self.now)
+        day = self.store.day(self.now)
+        self.assertEqual(day["spikes"][0]["time"], peak)
+        window = self.store.peak_window(day["spikes"][0]["time"], self.now)
+        self.assertEqual([r["time"] for r in window["samples"]],
+                         [peak - PEAK_RADIUS, peak - 5, peak, peak + 5, peak + PEAK_RADIUS])
+        at_peak = window["samples"][2]
+        self.assertEqual((at_peak["cpu"], at_peak["pump"], at_peak["pump_pwm_pct"],
+                          at_peak["internal_pwm_pct"], at_peak["radiator_pwm_pct"]), (81.5, 1300, 40, None, 0))
+        self.assertIsNone(self.store.peak_window(peak + 0.1, self.now))
+        self.assertIsNone(self.store.peak_window(peak - PEAK_RADIUS, self.now))
+
+    def test_partial_readings_and_rolling_day_edges(self):
+        left, right = self.now - DAY, self.now
+        self.store.save([{"time": left, "cpu": 42, "pump_pwm_pct": -1},
+                         {"time": right, "cpu": 66, "pump_pwm_pct": 10.5, "internal_pwm_pct": 101,
+                          "radiator_pwm_pct": 0}], right)
+        self.assertEqual(self.store.peak_window(left, right)["start"], left)
+        self.assertEqual(self.store.peak_window(right, right)["end"], right)
+        self.assertIsNone(self.store.peak_window(left, right + 1))
+        self.assertIsNone(self.store.peak_window(right, right - 1))
+        bucket = self.store.day(right)["buckets"][-1]
+        self.assertEqual(bucket["pwm_span"], {"radiator_pwm_pct": (right, right)})
+        self.assertIsNone(bucket["min"]["pump_pwm_pct"])
+        self.assertIsNone(bucket["max"]["internal_pwm_pct"])
 
 
 if __name__ == "__main__":

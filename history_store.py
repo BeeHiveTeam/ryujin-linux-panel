@@ -11,10 +11,17 @@ from pathlib import Path
 
 DAY = 24 * 3600
 BUCKET = 5 * 60
-METRICS = ("liquid", "cpu", "pump", "internal", "fan1", "fan2", "fan3", "fan4")
+PEAK_RADIUS = 5 * 60
+SENSOR_METRICS = ("liquid", "cpu", "pump", "internal", "fan1", "fan2", "fan3", "fan4")
+PWM_FIELDS = {"pump": "pump_pwm_pct", "internal": "internal_pwm_pct", "radiator": "radiator_pwm_pct"}
+METRICS = (*SENSOR_METRICS, *PWM_FIELDS.values())
 COLUMNS = ("time", *METRICS)
 SELECT_COLUMNS = ", ".join(COLUMNS)
+PLACEHOLDERS = ", ".join("?" for _ in COLUMNS)
 RANGES = ", ".join(f"MIN({name}), MAX({name})" for name in METRICS)
+PWM_TIMES = ", ".join(f"MIN(CASE WHEN {k} IS NOT NULL THEN time END), "
+                      f"MAX(CASE WHEN {k} IS NOT NULL THEN time END)" for k in PWM_FIELDS.values())
+HAS_PWM = " OR ".join(f"{key} IS NOT NULL" for key in PWM_FIELDS.values())
 
 
 def default_path():
@@ -28,16 +35,24 @@ def finite_number(value):
     return type(value) in (float, int) and math.isfinite(value)
 
 
+def pwm_value(value):
+    if finite_number(value) and 0 <= value <= 100 and int(value) == value:
+        return int(value)
+    return None
+
+
 def cpu_peaks(rows):
     hourly = {}
+    hourly_with_pwm = {}
     candidates = []
     last_time = level = start = None
     rising = False
-    for stamp, value in rows:
+    for stamp, value, has_pwm in rows:
         if value is not None:
             hour = int(stamp // 3600)
-            if hour not in hourly or value > hourly[hour]["cpu"]:
-                hourly[hour] = {"time": stamp, "cpu": value}
+            for group in ((hourly, hourly_with_pwm) if has_pwm else (hourly,)):
+                if hour not in group or value > group[hour]["cpu"]:
+                    group[hour] = {"time": stamp, "cpu": value}
         if value is None or level is None or stamp - last_time >= 15:
             rising = False
             start, level = stamp, value
@@ -54,7 +69,7 @@ def cpu_peaks(rows):
             spikes.append(peak)
             if len(spikes) == 10:
                 break
-    return list(reversed(hourly.values())), spikes
+    return list(reversed(hourly.values())), spikes, list(reversed(hourly_with_pwm.values()))
 
 
 class HistoryStore:
@@ -72,9 +87,17 @@ class HistoryStore:
             try:
                 db.execute("PRAGMA journal_mode=WAL")
                 db.execute("PRAGMA synchronous=FULL")
-                columns = ", ".join(f"{key} REAL" for key in METRICS)
-                db.execute(f"CREATE TABLE IF NOT EXISTS samples "
-                           f"(time REAL PRIMARY KEY, {columns}) WITHOUT ROWID")
+                with db:
+                    # Check and extend the schema under the same writer lock on every startup.
+                    db.execute("BEGIN IMMEDIATE")
+                    columns = ", ".join(f"{key} REAL" for key in SENSOR_METRICS)
+                    db.execute(f"CREATE TABLE IF NOT EXISTS samples "
+                               f"(time REAL PRIMARY KEY, {columns}) WITHOUT ROWID")
+                    existing = {row[1] for row in db.execute("PRAGMA table_info(samples)")}
+                    for column in PWM_FIELDS.values():
+                        if column not in existing:
+                            db.execute(f"ALTER TABLE samples ADD COLUMN {column} INTEGER "
+                                       f"CHECK ({column} BETWEEN 0 AND 100)")
             except BaseException:
                 db.close()
                 raise
@@ -94,14 +117,15 @@ class HistoryStore:
             for sample in samples:
                 stamp = sample.get("time")
                 if finite_number(stamp) and since <= stamp <= now:
-                    yield (stamp, *(v if finite_number(v) else None
-                                    for v in (sample.get(key) for key in METRICS)))
+                    values = (sample.get(key) for key in SENSOR_METRICS)
+                    yield (stamp, *(v if finite_number(v) else None for v in values),
+                           *(pwm_value(sample.get(key)) for key in PWM_FIELDS.values()))
 
         with self.lock:
             db = self._connection()
             with db:
                 db.executemany(f"INSERT INTO samples ({SELECT_COLUMNS}) "
-                               "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(time) DO NOTHING", records())
+                               f"VALUES ({PLACEHOLDERS}) ON CONFLICT(time) DO NOTHING", records())
                 db.execute("DELETE FROM samples WHERE time < ?", (since,))
 
     def recent(self, now):
@@ -117,18 +141,39 @@ class HistoryStore:
             db = self._connection()
             groups = db.execute(
                 f"SELECT CAST(time / {BUCKET} AS INTEGER) * {BUCKET} AS bucket, "
-                f"COUNT(*), MIN(time), MAX(time), {RANGES} FROM samples "
+                f"COUNT(*), MIN(time), MAX(time), {RANGES}, {PWM_TIMES} FROM samples "
                 "WHERE time BETWEEN ? AND ? GROUP BY bucket ORDER BY bucket", window).fetchall()
-            cpu_rows = db.execute("SELECT time, cpu FROM samples WHERE time BETWEEN ? AND ? "
+            cpu_rows = db.execute(f"SELECT time, cpu, ({HAS_PWM}) FROM samples WHERE time BETWEEN ? AND ? "
                                   "ORDER BY time", window).fetchall()
-        peaks, spikes = cpu_peaks(cpu_rows)
+        peaks, spikes, pwm_peaks = cpu_peaks(cpu_rows)
+        buckets = []
+        for row in groups:
+            split = 4 + 2 * len(METRICS)
+            ranges, spans = row[4:split], row[split:]
+            buckets.append({
+                "time": row[0], "count": row[1], "first": row[2], "last": row[3],
+                "min": dict(zip(METRICS, ranges[::2])), "max": dict(zip(METRICS, ranges[1::2])),
+                "pwm_span": {k: (first, last) for k, first, last in
+                             zip(PWM_FIELDS.values(), spans[::2], spans[1::2]) if first is not None},
+            })
         return {
             "start": window[0], "end": now, "bucket_seconds": BUCKET,
-            "buckets": [{"time": row[0], "count": row[1], "first": row[2], "last": row[3],
-                         "min": dict(zip(METRICS, row[4::2])), "max": dict(zip(METRICS, row[5::2]))}
-                        for row in groups],
-            "peaks": peaks, "spikes": spikes,
+            "buckets": buckets, "peaks": peaks, "spikes": spikes, "pwm_peaks": pwm_peaks,
         }
+
+    def peak_window(self, stamp, now):
+        if not finite_number(stamp) or not now - DAY <= stamp <= now:
+            return None
+        start, end = max(now - DAY, stamp - PEAK_RADIUS), min(now, stamp + PEAK_RADIUS)
+        with self.lock:
+            rows = self._connection().execute(
+                f"SELECT {SELECT_COLUMNS} FROM samples WHERE time BETWEEN ? AND ? ORDER BY time",
+                (start, end)).fetchall()
+        samples = [dict(zip(COLUMNS, row)) for row in rows]
+        if not any(row["time"] == stamp and row["cpu"] is not None for row in samples):
+            return None
+        return {"time": stamp, "start": start, "end": end, "samples": samples,
+                "complete_after_peak": end == stamp + PEAK_RADIUS}
 
     def day_csv(self, now):
         with self.lock:

@@ -73,7 +73,7 @@ class SafetyTests(unittest.TestCase):
 
 
 class SamplerTests(unittest.TestCase):
-    def test_live_pwm_expires_on_disconnect_and_stays_out_of_archive(self):
+    def test_live_pwm_and_archive_share_the_sample_and_keep_disconnect_null(self):
         duty = {"pump": 100, "internal": 0, "radiator": 63}
         readings = [{"time": 1, "pump": 2700, "pwm_percent": duty}, {"time": 6, "cpu": 45}]
         observed = []
@@ -90,7 +90,10 @@ class SamplerTests(unittest.TestCase):
             with self.assertRaises(InterruptedError):
                 panel.sample()
             self.assertEqual(observed, [duty, None])
-            self.assertEqual(archived, [{"time": 1, "pump": 2700}, {"time": 6, "cpu": 45}])
+            self.assertEqual(archived, [
+                {"time": 1, "pump": 2700, "pump_pwm_pct": 100, "internal_pwm_pct": 0, "radiator_pwm_pct": 63},
+                {"time": 6, "cpu": 45, "pump_pwm_pct": None, "internal_pwm_pct": None, "radiator_pwm_pct": None},
+            ])
             self.assertEqual(list(panel.HISTORY), archived)
 
     def test_disk_failure_keeps_live_samples_and_retries_the_backlog(self):
@@ -191,6 +194,37 @@ class HTTPTests(unittest.TestCase):
                             finally:
                                 conn.close()
                     sense.assert_not_called()
+                    usb.assert_not_called()
+                    rgb.assert_not_called()
+            finally:
+                store.close()
+
+    def test_peak_view_uses_only_the_archive_and_validates_the_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = HistoryStore(Path(directory) / "samples.sqlite3")
+            try:
+                stamp = panel.time.time() - 3
+                store.save([{"time": stamp, "cpu": 77, "fan1": 1200, "radiator_pwm_pct": 0}], stamp)
+                base = "/api/history/peak"
+                cases = [(f"?time={stamp}", 200), (f"?time={stamp + 0.1}", 404), ("?time=nan", 400),
+                         ("?time=inf", 400), ("?time=1&time=2", 400), ("", 400), ("?other=1", 400)]
+                with patch.object(panel, "ARCHIVE", store), patch.object(panel, "sensors") as sensors, \
+                        patch.object(panel, "open_hid") as usb, patch.object(panel, "change_zone") as rgb:
+                    for query, code in cases:
+                        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+                        try:
+                            conn.request("GET", base + query, headers={"Host": "127.0.0.1:28765"})
+                            response = conn.getresponse()
+                            self.assertEqual(response.status, code, query)
+                            result = json.loads(response.read())
+                            if code == 200:
+                                self.assertEqual(result["time"], stamp)
+                                self.assertEqual((result["samples"][0]["fan1"],
+                                                  result["samples"][0]["radiator_pwm_pct"]), (1200, 0))
+                        finally:
+                            conn.close()
+                    self.assertEqual(self.request({}, path=base), 404)
+                    sensors.assert_not_called()
                     usb.assert_not_called()
                     rgb.assert_not_called()
             finally:

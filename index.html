@@ -53,19 +53,44 @@
                 <option value="86400">24 часа</option>
               </select>
               <button id="export-csv" type="button" disabled>Скачать CSV</button>
+              <button id="choose-peak" type="button" aria-controls="day-peaks" hidden>Выбрать пик CPU</button>
             </div>
           </div>
-          <div class="chart-grid plots">
+          <section id="peak-detail" class="card peak-detail" aria-labelledby="selected-peak-title" hidden>
+            <div class="toolbar">
+              <h3 id="selected-peak-title" tabindex="-1">Выбранный пик CPU</h3>
+              <button id="leave-peak" type="button">К суточному графику</button>
+            </div>
+            <p id="peak-window-status" class="muted" role="status"></p>
+            <button type="button" id="retry-peak" hidden>Повторить загрузку</button>
+            <table id="peak-snapshot" hidden>
+              <caption>В момент пика</caption>
+              <thead><tr><th scope="col">Канал</th><th scope="col">PWM</th><th scope="col">Обороты, об/мин</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Помпа</th><td id="peak-pump-pwm"></td><td id="peak-pump-rpm"></td></tr>
+                <tr><th scope="row">Встроенный вентилятор</th><td id="peak-internal-pwm"></td><td id="peak-internal-rpm"></td></tr>
+                <tr><th scope="row">Радиатор · разъёмы 1–4</th><td id="peak-radiator-pwm"></td><td id="peak-radiator-rpm"></td></tr>
+              </tbody>
+            </table>
+          </section>
+          <div class="chart-grid plots" id="history-charts">
             <article class="chart-panel card">
               <h3>Температура <span class="chart-unit">°C</span></h3>
               <canvas id="temperatures" role="img" aria-label="График температуры жидкости и CPU"></canvas>
               <div class="legend" id="temp-legend"></div>
               <p id="cpu-peak" class="chart-note muted" hidden></p>
+              <button id="show-max-peak" type="button" aria-controls="peak-detail" hidden>Рассмотреть максимум CPU</button>
             </article>
             <article class="chart-panel card">
               <h3>Обороты <span class="chart-unit">об/мин</span></h3>
               <canvas id="speeds" role="img" aria-label="График оборотов помпы и вентиляторов"></canvas>
               <div class="legend" id="rpm-legend"></div>
+            </article>
+            <article class="chart-panel card pwm-plot">
+              <h3>PWM <span class="chart-unit">%</span></h3>
+              <canvas id="pwm-history" role="img" aria-label="График PWM помпы, встроенного вентилятора и группы радиатора в процентах"></canvas>
+              <div class="legend" id="pwm-legend"></div>
+              <p id="pwm-history-note" class="chart-note muted" hidden></p>
             </article>
           </div>
           <details class="card day-peaks" id="day-peaks" open hidden>
@@ -75,6 +100,7 @@
               <select id="peak-mode">
                 <option value="spikes">Самые высокие всплески</option>
                 <option value="hours">Максимумы по часам</option>
+                <option value="pwm">Часовые максимумы с PWM</option>
               </select>
             </div>
             <p class="muted" id="peak-description"></p>
@@ -202,6 +228,10 @@ const series = [
   ["pump", "Помпа", "#8f9aff"], ["internal", "Встроенный вентилятор", "#61dfb4"],
   ["fan1", "Радиатор 1", "#66bbff"], ["fan2", "Радиатор 2", "#ffb36a"],
   ["fan3", "Радиатор 3", "#fc8dbb"], ["fan4", "Разъём 4", "#a9b4c5"],
+];
+const pwmSeries = [
+  ["pump_pwm_pct", "Помпа", "#8f9aff"], ["internal_pwm_pct", "Встроенный вентилятор", "#61dfb4"],
+  ["radiator_pwm_pct", "Вентиляторы радиатора", "#ffb36a"],
 ];
 const get = id => document.getElementById(id);
 const kindNames = {motherboard:"Материнская плата", memory:"Оперативная память", cooler:"Система охлаждения"};
@@ -446,24 +476,115 @@ const formatDay = time => dayClock.format(time * 1000);
 const finite = Number.isFinite;
 let samples = [];
 let dayData = null, dayLoading = false, dayError = "", nextDayFetch = 0;
+let peakTime = null, peakData = null, peakError = "", peakLoading = false, peakRequest = 0;
 const dailyPeriod = () => get("period").value === "86400";
 
+function markPeakButtons() {
+  for (const button of get("peak-list").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.peakTime) === peakTime));
+  }
+}
+function clearPeak() {
+  peakRequest++;
+  peakTime = null; peakData = null; peakError = ""; peakLoading = false;
+  markPeakButtons();
+}
+async function loadPeak(stamp, focus = true) {
+  if (!dailyPeriod() || !finite(stamp)) return;
+  const request = ++peakRequest;
+  if (peakTime !== stamp) peakData = null;
+  peakTime = stamp; peakError = ""; peakLoading = true;
+  markPeakButtons(); draw();
+  if (focus) {
+    get("selected-peak-title").focus({preventScroll:true});
+    get("peak-detail").scrollIntoView({block:"start"});
+  }
+  try {
+    const response = await fetch("/api/history/peak?time=" + encodeURIComponent(stamp),
+      {signal: AbortSignal.timeout(8000)});
+    if (request !== peakRequest) return;
+    if (response.status === 404) {
+      peakData = null;
+      peakError = "Этот замер вышел из суточного архива.";
+      return;
+    }
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (data.time !== stamp || !Array.isArray(data.samples) || !data.samples.some(row => row.time === stamp && finite(row.cpu))) throw new Error();
+    if (request === peakRequest) peakData = data;
+  } catch {
+    if (request === peakRequest) peakError = "Не удалось обновить интервал пика.";
+  } finally {
+    if (request === peakRequest) { peakLoading = false; draw(); }
+  }
+}
+const percentText = n => Number.isInteger(n) && n >= 0 && n <= 100 ? n + " %" : "—";
+const rpmText = n => finite(n) ? String(Math.round(n)) : "—";
+function drawSelectedPeak() {
+  const visible = dailyPeriod() && peakTime !== null;
+  get("peak-detail").hidden = !visible;
+  if (!visible) return;
+  const row = peakData?.samples.find(s => s.time === peakTime);
+  get("selected-peak-title").textContent = "Пик CPU · " + formatDay(peakTime) +
+    (row ? " · " + temperatureFormat.format(row.cpu) + " °C" : "");
+  const message = peakError || (row ?
+    "До 5 минут до и после пика. Пунктир отмечает один и тот же замер на трёх графиках." :
+    "Загружаю исходные замеры…");
+  if (get("peak-window-status").textContent !== message) get("peak-window-status").textContent = message;
+  get("retry-peak").hidden = !peakError;
+  get("peak-snapshot").hidden = !row;
+  if (!row) return;
+  for (const channel of ["pump", "internal", "radiator"]) {
+    get("peak-" + channel + "-pwm").textContent = percentText(row[channel + "_pwm_pct"]);
+  }
+  get("peak-pump-rpm").textContent = rpmText(row.pump);
+  get("peak-internal-rpm").textContent = rpmText(row.internal);
+  get("peak-radiator-rpm").textContent = [row.fan1, row.fan2, row.fan3, row.fan4].map(rpmText).join(" / ");
+}
+get("leave-peak").onclick = () => { clearPeak(); draw(); get("period").focus(); };
+get("choose-peak").onclick = () => {
+  get("day-peaks").open = true;
+  get("peak-mode").focus();
+};
+get("retry-peak").onclick = () => loadPeak(peakTime);
+get("show-max-peak").onclick = () => loadPeak(Number(get("show-max-peak").dataset.peakTime));
+get("peak-list").onclick = event => {
+  const button = event.target.closest("button[data-peak-time]");
+  if (button) loadPeak(Number(button.dataset.peakTime));
+};
+
 function drawPeakList() {
-  const hourly = get("peak-mode").value === "hours";
-  const peaks = (hourly ? dayData?.peaks : dayData?.spikes) || [];
-  get("peak-description").textContent = hourly ? "Максимум каждого часа, от новых к старым. Время местное." :
-    peaks.length ? "До 10 самых высоких всплесков с интервалом от 5 минут. Время местное." :
-    "Пока нет всплесков, для которых зафиксированы и рост, и снижение температуры.";
+  const mode = get("peak-mode").value;
+  const field = {hours:"peaks", spikes:"spikes", pwm:"pwm_peaks"}[mode];
+  const peaks = dayData?.[field] || [];
+  let description = "До 10 самых высоких всплесков с интервалом от 5 минут. Время местное.";
+  if (mode === "pwm") {
+    description = peaks.length ? "Максимум каждого часа среди замеров с показаниями PWM. Время местное." :
+      "За эти сутки ещё нет замеров CPU с показаниями PWM.";
+  } else if (mode === "hours") {
+    description = "Максимум каждого часа, от новых к старым. Время местное.";
+  } else if (!peaks.length) {
+    description = "Пока нет всплесков, для которых зафиксированы и рост, и снижение температуры.";
+  }
+  get("peak-description").textContent = description;
+  const focused = document.activeElement?.dataset.peakTime;
   const fragment = document.createDocumentFragment();
   for (const peak of peaks) {
     const item = document.createElement("li"), time = document.createElement("time");
-    const value = document.createElement("strong");
+    const value = document.createElement("strong"), button = document.createElement("button");
+    button.type = "button";
+    button.dataset.peakTime = String(peak.time);
+    button.setAttribute("aria-controls", "peak-detail");
     time.dateTime = new Date(peak.time * 1000).toISOString();
     time.textContent = formatDay(peak.time);
     value.textContent = temperatureFormat.format(peak.cpu) + " °C";
-    item.append(time, value); fragment.append(item);
+    button.append(time, value); item.append(button); fragment.append(item);
   }
   get("peak-list").replaceChildren(fragment);
+  markPeakButtons();
+  if (focused && document.activeElement === document.body) {
+    [...get("peak-list").querySelectorAll("button")].find(b => b.dataset.peakTime === focused)?.focus({preventScroll:true});
+  }
 }
 get("peak-mode").onchange = drawPeakList;
 
@@ -480,6 +601,10 @@ async function refreshDay(force = false) {
     dayError = "";
     nextDayFetch = Date.now() + 30000;
     drawPeakList();
+    if (peakTime !== null && dailyPeriod()) {
+      if (peakTime < data.start || peakTime > data.end) clearPeak();
+      else if (!peakLoading && (!peakData?.complete_after_peak || peakData.start < data.start)) loadPeak(peakTime, false);
+    }
   } catch {
     dayError = dayData ? "Архив недоступен. Последнее обновление " + formatDay(dayData.end) + "." :
       "Архив недоступен. Повторю автоматически.";
@@ -528,10 +653,10 @@ for (const [key, label, color] of series) {
 function showPwm(reading) {
   for (const key of ["pump", "internal", "radiator"]) {
     const n = reading?.[key];
-    get("pwm-" + key).textContent = Number.isInteger(n) && n >= 0 && n <= 100 ? n + " %" : "—";
+    get("pwm-" + key).textContent = percentText(n);
   }
 }
-function plot(id, legendId, rows, lines, isTemp, day) {
+function plot(id, legendId, rows, lines, unit, day, detail) {
   const canvas = get(id);
   const box = canvas.getBoundingClientRect();
   const ratio = window.devicePixelRatio || 1;
@@ -554,11 +679,15 @@ function plot(id, legendId, rows, lines, isTemp, day) {
   ctx.fillStyle = "#a7b3c6";
   const numbers = rows.flatMap(row => lines.flatMap(([key]) =>
     day ? [row.min[key], row.max[key]] : [row[key]])).filter(finite);
-  if (!numbers.length) { ctx.fillText("Нет данных", 12, 22); return; }
+  const isPwm = unit === "%";
+  if (!numbers.length && !(isPwm && (rows.length || day || detail))) {
+    ctx.fillText("Нет данных", 12, 22); return;
+  }
   const top = 14, left = 43, right = width - 14, bottom = height - 23;
-  const newest = day ? day.end : rows.at(-1).time, oldest = day ? day.start : rows[0].time;
-  const lowest = Math.min(...numbers), highest = Math.max(...numbers);
-  let step = isTemp ? 5 : 250;
+  const axis = detail || day;
+  const newest = axis ? axis.end : rows.at(-1).time, oldest = axis ? axis.start : rows[0].time;
+  const lowest = isPwm ? 0 : Math.min(...numbers), highest = isPwm ? 100 : Math.max(...numbers);
+  let step = isPwm ? 25 : unit === "°C" ? 5 : 250;
   while (highest - lowest > 6 * step) step *= 2;
   const min = Math.floor(lowest / step) * step;
   const max = Math.max(min + step, Math.ceil(highest / step) * step);
@@ -589,7 +718,9 @@ function plot(id, legendId, rows, lines, isTemp, day) {
       for (const row of rows) {
         const low = row.min[key], high = row.max[key];
         if (!finite(low) || !finite(high)) continue;
-        const startX = x(row.first), span = Math.max(1.5, x(row.last) - startX);
+        const extent = isPwm ? row.pwm_span?.[key] : [row.first, row.last];
+        if (!extent) continue;
+        const startX = x(extent[0]), span = Math.max(1.5, x(extent[1]) - startX);
         const topY = y(high);
         ctx.globalAlpha = .4;
         ctx.fillRect(startX, topY, span, Math.max(1.5, y(low) - topY));
@@ -600,18 +731,36 @@ function plot(id, legendId, rows, lines, isTemp, day) {
     }
     ctx.lineWidth = 2;
     ctx.beginPath();
-    let previous = null;
+    let previous = null, run = 0;
+    const markSingle = () => {
+      if (run === 1) ctx.fillRect(x(previous.time) - 1.5, y(previous[key]) - 1.5, 3, 3);
+    };
     for (const row of rows) {
-      if (!finite(row[key])) { previous = null; continue; }
-      if (previous !== null && row.time - previous < 15) ctx.lineTo(x(row.time), y(row[key]));
-      else ctx.moveTo(x(row.time), y(row[key]));
-      previous = row.time;
+      if (!finite(row[key])) { markSingle(); previous = null; run = 0; continue; }
+      if (previous && row.time - previous.time < 15) {
+        if (isPwm) ctx.lineTo(x(row.time), y(previous[key]));
+        ctx.lineTo(x(row.time), y(row[key]));
+        run++;
+      } else {
+        markSingle(); ctx.moveTo(x(row.time), y(row[key])); run = 1;
+      }
+      previous = row;
     }
+    markSingle();
     ctx.stroke();
     const latest = rows.at(-1);
-    if (finite(latest[key])) {
+    if (finite(latest?.[key])) {
       ctx.beginPath(); ctx.arc(x(latest.time), y(latest[key]), 3, 0, 2 * Math.PI); ctx.fill();
     }
+  }
+  if (detail) {
+    const marker = x(detail.time);
+    ctx.save(); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = "#edf4f2";
+    ctx.beginPath(); ctx.moveTo(marker, top); ctx.lineTo(marker, bottom); ctx.stroke(); ctx.restore();
+  }
+  if (!numbers.length) {
+    ctx.textAlign = "left"; ctx.fillStyle = "#b6c5ca";
+    ctx.fillText("Нет замеров PWM", left + 6, top + 16);
   }
 }
 function draw() {
@@ -623,24 +772,35 @@ function draw() {
   const cpuPeak = candidates.reduce((peak, row) => finite(row.cpu) &&
     (!peak || row.cpu > peak.cpu || (row.cpu === peak.cpu && row.time < peak.time)) ? row : peak, null);
   const peakNote = get("cpu-peak");
-  peakNote.hidden = !cpuPeak;
   peakNote.textContent = cpuPeak ? "Пик CPU " + temperatureFormat.format(cpuPeak.cpu) + " °C в " +
     (daily ? formatDay(cpuPeak.time) : formatTime(cpuPeak.time)) : "";
   get("day-peaks").hidden = !daily || !day?.peaks.length;
+  const zoom = daily && peakTime !== null;
+  const detail = zoom ? peakData : null, buckets = zoom ? null : day;
+  const chartRows = zoom ? detail?.samples || [] : rows;
+  get("choose-peak").hidden = !daily || !day?.peaks.length;
+  get("show-max-peak").hidden = !daily || !cpuPeak || zoom;
+  if (cpuPeak) get("show-max-peak").dataset.peakTime = String(cpuPeak.time);
+  peakNote.hidden = !cpuPeak || zoom;
+  drawSelectedPeak();
   for (const [key, value] of valueNodes) {
     const number = latest?.[key];
     const temp = key === "liquid" || key === "cpu";
     const format = n => temp ? temperatureFormat.format(n) : Math.round(n).toString();
     value.textContent = finite(number) ? format(number) : "—";
-    const values = rows.flatMap(row => daily ? [row.min[key], row.max[key]] : [row[key]]).filter(finite);
+    const values = chartRows.flatMap(row => buckets ? [row.min[key], row.max[key]] : [row[key]]).filter(finite);
     rangeNodes.get(key).textContent = values.length ? "Мин " + format(Math.min(...values)) + " / макс " + format(Math.max(...values)) : "Нет данных за период";
     const preview = get("lcd-" + key);
     if (preview) preview.textContent = finite(number) ? value.textContent + (temp ? " °C" : " об/мин") : "—";
   }
-  get("export-csv").disabled = !rows.length;
+  get("export-csv").disabled = !chartRows.length;
+  get("export-csv").textContent = zoom ? "Скачать CSV интервала" : "Скачать CSV";
   get("history-feedback").hidden = !daily || !dayError;
   get("history-feedback").textContent = daily ? dayError : "";
-  if (daily) {
+  if (zoom) {
+    get("history-summary").textContent = detail ? formatDay(detail.start) + " – " + formatDay(detail.end) +
+      " · исходных замеров: " + chartRows.length : "Интервал выбранного пика";
+  } else if (daily) {
     get("history-summary").textContent = !day ? (dayError ? "Суточная история" : "Загружаю суточную историю…") :
       !rows.length ? "За последние 24 часа пока нет замеров" :
       formatDay(rows[0].first) + " – " + formatDay(rows.at(-1).last) + " · замеров: " +
@@ -649,8 +809,17 @@ function draw() {
     "Первый замер в " + formatTime(rows[0].time) :
     formatTime(rows[0].time) + " – " + formatTime(rows.at(-1).time) + " · замеров: " + rows.length;
   if (!get("overview").hidden) {
-    plot("temperatures", "temp-legend", rows, series.slice(0, 2), true, day);
-    plot("speeds", "rpm-legend", rows, series.slice(2), false, day);
+    get("history-charts").classList.toggle("time-aligned", daily);
+    plot("temperatures", "temp-legend", chartRows, series.slice(0, 2), "°C", buckets, detail);
+    plot("speeds", "rpm-legend", chartRows, series.slice(2), "об/мин", buckets, detail);
+    plot("pwm-history", "pwm-legend", chartRows, pwmSeries, "%", buckets, detail);
+    const spans = buckets?.buckets.flatMap(b => Object.values(b.pwm_span || {}).map(s => s[0])) || [];
+    const pwmNote = get("pwm-history-note");
+    pwmNote.hidden = !daily || (zoom && !detail);
+    pwmNote.textContent = zoom ? (chartRows.some(row => pwmSeries.some(([k]) => finite(row[k]))) ?
+      "Ступени показывают PWM по исходным замерам." : "В этом окне у исходных замеров нет значений PWM.") : spans.length ?
+      "Первый записанный PWM в этих сутках · " + formatDay(Math.min(...spans)) :
+      "В этом интервале пока нет записанного PWM.";
   }
 }
 async function refresh() {
@@ -913,8 +1082,9 @@ try {
 } catch {}
 get("export-csv").onclick = async () => {
   const daily = dailyPeriod();
+  const detail = daily && peakTime !== null ? peakData : null;
   let blob;
-  if (daily) {
+  if (daily && !detail) {
     try {
       const response = await fetch("/api/history/24h.csv", {signal: AbortSignal.timeout(20000)});
       if (!response.ok) throw new Error();
@@ -925,15 +1095,17 @@ get("export-csv").onclick = async () => {
       return;
     }
   } else {
-    const latest = samples.at(-1); if (!latest) return;
-    const rows = samples.filter(row => row.time >= latest.time - Number(get("period").value));
-    const csv = ["time_utc," + series.map(([key]) => key).join(","), ...rows.map(row =>
-      new Date(row.time * 1000).toISOString() + "," + series.map(([key]) => finite(row[key]) ? row[key] : "").join(","))].join("\r\n");
+    const rows = detail ? detail.samples :
+      samples.filter(row => row.time >= samples.at(-1).time - Number(get("period").value));
+    if (!rows.length) return;
+    const fields = [...series, ...pwmSeries].map(([key]) => key);
+    const csv = ["time_utc," + fields.join(","), ...rows.map(row =>
+      new Date(row.time * 1000).toISOString() + "," + fields.map(key => finite(row[key]) ? row[key] : "").join(","))].join("\r\n");
     blob = new Blob([csv], {type:"text/csv;charset=utf-8"});
   }
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a"); link.href = url;
-  link.download = daily ? "ryujin-24h.csv" : "ryujin-telemetry.csv";
+  link.download = detail ? "ryujin-peak.csv" : daily ? "ryujin-24h.csv" : "ryujin-telemetry.csv";
   link.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
 };
 const navLinks = [...document.querySelectorAll(".nav a[data-nav]")];
@@ -977,6 +1149,7 @@ previewScene(); colorPreview();
 restoreMedia();
 setInterval(() => { if (get("animation").value === "clock") previewScene(); }, 1000);
 get("period").onchange = () => {
+  clearPeak();
   if (!dailyPeriod() && location.hash === "#history-day") history.replaceState(null, "", "#overview");
   try { localStorage.setItem("ryujin-history-period", get("period").value); } catch {}
   draw();

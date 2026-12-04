@@ -305,6 +305,16 @@ button, input, select, summary, a { -webkit-tap-highlight-color: transparent; }
 .range { font-variant-numeric: tabular-nums; }
 .stale .metric { color: var(--muted); }
 .chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.chart-grid.time-aligned { grid-template-columns: minmax(0, 1fr); }
+.pwm-plot { grid-column: 1 / -1; }
+.chart-grid.time-aligned canvas { height: clamp(150px, 13vw, 190px); }
+.peak-detail { margin: .9rem 0; padding: 1rem 1.4rem; }
+.peak-detail .toolbar { margin: 0 0 .45rem; }
+.peak-detail table { width: 100%; margin-top: .75rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.peak-detail caption { text-align: left; color: var(--secondary); font-weight: 600; }
+.peak-detail th, .peak-detail td { text-align: left; padding: .3rem .6rem .3rem 0; border-bottom: 1px solid var(--line-soft); }
+.peak-detail tbody th { font-weight: 450; }
+#show-max-peak, #retry-peak { margin-top: .6rem; }
 .chart-panel { padding: clamp(1rem, 2vw, 1.45rem); }
 .chart-panel h3 { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; margin-bottom: 1.1rem; }
 .chart-unit { color: var(--muted); font: .78rem var(--mono); letter-spacing: 0; }
@@ -315,7 +325,8 @@ button, input, select, summary, a { -webkit-tap-highlight-color: transparent; }
 .peak-controls { margin-top: .8rem; }
 .day-peaks p { margin: .7rem 0; }
 .day-peaks ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: .3rem 1.5rem; padding: 0; margin: .5rem 0 0; list-style: none; }
-.day-peaks li { display: flex; justify-content: space-between; gap: .6rem; padding: .5rem 0; border-top: 1px solid var(--line-soft); font-variant-numeric: tabular-nums; }
+.day-peaks li button { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; font-variant-numeric: tabular-nums; }
+.day-peaks li button[aria-pressed="true"] { border-color: var(--accent); }
 .day-peaks time { color: var(--secondary); }
 .day-peaks strong { color: var(--amber); }
 #archive-warning, #history-feedback { color: var(--amber); }

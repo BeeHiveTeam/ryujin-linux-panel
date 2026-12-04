@@ -9,8 +9,9 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qsl
 from telemetry import sensors
-from history_store import DAY, HistoryStore, default_path
+from history_store import DAY, PWM_FIELDS, HistoryStore, default_path, finite_number
 from host_inventory import read_host
 from openrgb_inventory import ProtocolError, ZoneConflict, change_zone, read_inventory
 from hardware import (AURA_ID, LCD_ID, device_status, open_hid, send_report,
@@ -105,8 +106,11 @@ def sample():
     retry_at = 0
     while True:
         reading = sensors()
+        duty = reading.pop("pwm_percent", None)
+        for channel, column in PWM_FIELDS.items():
+            reading[column] = duty.get(channel) if duty else None
         with LOCK:
-            CURRENT_PWM_PERCENT = reading.pop("pwm_percent", None)
+            CURRENT_PWM_PERCENT = duty
             HISTORY.append(reading)
         pending.append(reading)
         if time.monotonic() >= retry_at:
@@ -321,6 +325,26 @@ class Handler(BaseHTTPRequestHandler):
                     self.reply(200, data, "text/csv; charset=utf-8")
                 else:
                     self.reply_json(200, data)
+        elif self.path.partition("?")[0] == "/api/history/peak":
+            try:
+                pairs = parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=1)
+                if len(pairs) != 1 or pairs[0][0] != "time":
+                    raise ValueError
+                stamp = float(pairs[0][1])
+                if not finite_number(stamp):
+                    raise ValueError
+            except ValueError:
+                self.reply_json(400, {"error": "Укажите время одного замера."})
+                return
+            try:
+                window = ARCHIVE.peak_window(stamp, time.time())
+            except ARCHIVE_EXCEPTIONS:
+                self.reply_json(503, {"error": "Архив показаний временно недоступен."})
+            else:
+                if window is None:
+                    self.reply_json(404, {"error": "Этого замера нет в суточном архиве."})
+                else:
+                    self.reply_json(200, window)
         else:
             self.send_error(404)
 
