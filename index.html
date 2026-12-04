@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ryujin II · Linux host</title>
+  <title>Ryujin Panel · Оборудование Linux</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #e9edf0; background: #090c10; accent-color: #62e5ef; }
     * { box-sizing: border-box; }
@@ -68,6 +68,12 @@
     .color-preview { height:5px; border-radius:8px; margin:16px 0; background:#426fff; }
     .preview-caption { font-size:12px; color:#97a7b7; margin-top:12px; }
     .devices { display:flex; gap:12px; flex-wrap:wrap; margin:14px 0; }
+    #hardware { margin-top:16px; }
+    #hardware-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
+    #hardware-list article { min-width:0; border-top:1px solid #29343e; padding-top:10px; overflow-wrap:anywhere; }
+    #hardware-list h3 { margin:0 0 6px; font-size:15px; }
+    #hardware-list ul { margin:6px 0; padding-inline-start:20px; font-variant-numeric:tabular-nums; }
+    .nav { flex-wrap:wrap; }
     @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
     .lcd-preview { position:relative; overflow:hidden; }
     .lcd-preview.media-active { padding:0; background:#000; }
@@ -85,10 +91,15 @@
 </head>
 <body>
 <main>
-  <header><div><p class="eyebrow">Hardware studio · Ubuntu</p><h1>ROG Ryujin II</h1><p class="muted">Linux host · Датчики охлаждения</p></div><span id="status" class="badge" role="status">Соединение…</span></header>
+  <header><div><p class="eyebrow">Linux</p><h1>Ryujin Panel</h1></div><span id="status" class="badge" role="status">Соединение…</span></header>
   <p class="card muted notice">Мониторинг активен · Управление оборудованием отложено. Здесь можно настроить предпросмотр; изменения на устройства не отправляются.</p>
   <div class="devices"><span class="badge" id="lcd-device">LCD · проверка…</span><span class="badge" id="aura-device">Aura · проверка…</span><span class="badge">Охлаждение · только чтение</span></div>
-<nav class="nav" aria-label="Разделы"><a href="#lcd">Экран</a><a href="#values">Мониторинг</a><a href="#aura">Aura</a></nav>
+<nav class="nav" aria-label="Разделы"><a href="#hardware">Оборудование</a><a href="#lcd">Экран</a><a href="#values">Мониторинг</a><a href="#aura">Подсветка</a></nav>
+  <section class="card" id="hardware">
+    <h2>Оборудование</h2>
+    <p class="muted" id="hardware-status" role="status">Читаю сведения Linux…</p>
+    <div id="hardware-list"></div>
+  </section>
   <section class="card lcd" id="lcd">
     <div><div class="lcd-preview" aria-label="Предпросмотр показаний">
       <h3>RYUJIN II · ДАТЧИКИ</h3>
@@ -97,7 +108,7 @@
     </div>
     <p class="preview-caption">Макет 4:3 · не снимок физического LCD</p></div>
     <div class="lcd-settings">
-      <p class="eyebrow">01 / Display studio</p><h2>Предпросмотр LCD</h2>
+      <h2>Предпросмотр LCD Ryujin II</h2>
       <p class="muted" id="lcd-status">Проверка USB-контроллера…</p>
       <p class="muted">Выбери режим и текст. Черновик сохраняется только в этом браузере.</p>
       <div class="controls">
@@ -148,8 +159,65 @@ const series = [
   ["fan3", "Радиатор 3", "#fc8dbb"], ["fan4", "Разъём 4", "#a9b4c5"],
 ];
 const get = id => document.getElementById(id);
+function hardwareCard(title, lines) {
+  const card = document.createElement("article");
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  const list = document.createElement("ul");
+  for (const text of lines.filter(Boolean)) {
+    const item = document.createElement("li");
+    item.textContent = text;
+    list.append(item);
+  }
+  card.append(heading, list);
+  return card;
+}
+const capabilityLabels = {speed:"регулировка оборотов", lighting:"подсветка", display:"экран", screen_driver:"вывод на экран через liquidctl"};
+const sensorLabels = {"Coolant temp":"Температура жидкости", "Pump speed":"Помпа", "Internal fan speed":"Встроенный вентилятор"};
+function sensorReading(s) {
+  const label = sensorLabels[s.label] || s.label.replace(/^Controller fan (\d+) speed$/, "Вентилятор радиатора $1");
+  const unit = s.unit === "rpm" ? "об/мин" : s.unit;
+  return label + " · " + (s.value == null ? "показание недоступно" : s.value.toLocaleString("ru-RU") + " " + unit);
+}
+let loadingHardware = false;
+async function refreshHardware() {
+  if (loadingHardware) return;
+  loadingHardware = true;
+  const status = get("hardware-status"), list = get("hardware-list");
+  try {
+    const response = await fetch("/api/hardware", {signal: AbortSignal.timeout(4500)});
+    if (!response.ok) throw new Error();
+    const {board, memory, coolers} = await response.json();
+    const cards = [hardwareCard("Материнская плата", [
+      [board.vendor, board.name].filter(Boolean).join(" · ") || "Linux не сообщил модель",
+      board.version && "Ревизия · " + board.version
+    ])];
+    cards.push(hardwareCard("Оперативная память", memory.length ? memory.map(m => [
+      m.location || "Слот " + m.slot, m.vendor, m.part, m.type,
+      m.bytes > 0 && (m.bytes / 1073741824).toLocaleString("ru-RU") + " ГиБ",
+      m.mt_s > 0 && m.mt_s + " MT/s"
+    ].filter(Boolean).join(" · ")) : ["Linux не сообщил данные установленных модулей"]));
+    for (const c of coolers) {
+      const source = c.evidence === "usb_description" ? "Возможная СЖО по описанию USB" : "Система жидкостного охлаждения";
+      const lines = [source + " · " + c.id + " · USB " + c.port,
+        c.features.length && "По спецификации модели · " + c.features.map(f => capabilityLabels[f] || f).join(", "),
+        c.drivers.length && "Драйвер ядра · " + c.drivers.join(", "),
+        c.pwm_channels > 0 && "Каналы PWM в Linux · " + c.pwm_channels,
+        ...c.sensors.map(sensorReading)];
+      if (!c.sensors.length) lines.push("Датчики этой СЖО пока недоступны через Linux hwmon");
+      cards.push(hardwareCard(c.name, lines));
+    }
+    if (!coolers.length) cards.push(hardwareCard("Жидкостное охлаждение", ["Распознаваемая USB-система не обнаружена"]));
+    list.replaceChildren(...cards);
+    status.textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU") + " · автоматически каждые 30 секунд";
+  } catch {
+    list.replaceChildren();
+    status.textContent = "Нет связи с панелью. Повторю автоматически.";
+  } finally { loadingHardware = false; }
+}
 async function refreshZones() {
   const button = get("rgb-refresh"), status = get("rgb-status"), list = get("rgb-list");
+  if (button.disabled) return;
   button.disabled = true;
   status.textContent = "Читаю список OpenRGB…";
   try {
@@ -183,7 +251,15 @@ async function refreshZones() {
   } finally { button.disabled = false; }
 }
 get("rgb-refresh").addEventListener("click", refreshZones);
-refreshZones();
+function refreshInventory() {
+  if (!document.hidden) {
+    refreshHardware();
+    refreshZones();
+  }
+}
+document.addEventListener("visibilitychange", refreshInventory);
+setInterval(refreshInventory, 30000);
+refreshInventory();
 const formatTime = time => new Date(time * 1000).toLocaleTimeString("ru-RU");
 const finite = Number.isFinite;
 let samples = [];
@@ -300,16 +376,17 @@ async function refresh() {
     get("aura-device").textContent = data.aura.detected ? "Aura · обнаружена" : "Aura · не найдена";
     const latest = samples.at(-1);
     const status = get("status");
-    const healthy = latest && finite(latest.liquid) && finite(latest.pump) && Date.now() / 1000 - latest.time < 20;
+    const healthy = latest && series.some(([key]) => finite(latest[key])) && Date.now() / 1000 - latest.time < 20;
     status.classList.toggle("error", !healthy);
     get("values").classList.toggle("stale", !healthy);
-    status.textContent = healthy ? "Обновлено в " + formatTime(latest.time) : "Датчики Ryujin недоступны";
+    status.textContent = healthy ? "Обновлено в " + formatTime(latest.time) : "Нет свежих данных для графиков";
     available = data.aura.writable;
     get("aura-status").textContent = available ? "Контроллер Aura готов · 0b05:18f3" : data.aura.write_block_reason || (data.aura.detected ? "Контроллер найден. Для смены цвета требуется правило доступа udev." : "Контроллер Aura не найден.");
     lcdAvailable = data.lcd.writable;
     const lcdStatus = get("lcd-status");
     lcdStatus.classList.toggle("error", Boolean(data.lcd.error));
-    if (data.lcd.write_block_reason) lcdStatus.textContent = data.lcd.write_block_reason;
+    if (!data.lcd.detected) lcdStatus.textContent = "Контроллер дисплея Ryujin II не обнаружен";
+    else if (data.lcd.write_block_reason) lcdStatus.textContent = data.lcd.write_block_reason;
     else if (data.lcd.error) lcdStatus.textContent = data.lcd.error;
     else if (!lcdAvailable) lcdStatus.textContent = data.lcd.detected ?
       "Экран найден. Для управления требуется правило доступа udev." : "Экран Ryujin II не найден.";

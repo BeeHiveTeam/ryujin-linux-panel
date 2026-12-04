@@ -21,7 +21,7 @@ The liquidctl Aura driver lists `18f3` with limited validation and supports sync
 
 ### OpenRGB 1.1 deployment and observed zones, 2026-12-04
 
-The user service now listens on `127.0.0.1:6742`. The two enabled detectors are `ASUS Aura Motherboard` and `Kingston Fury DDR5 DRAM`. The two occupied DIMMs are on PIIX4 SMBus port 0. OpenRGB's own connected client and the running panel's `GET /api/openrgb` returned the following inventory.
+During the initial reference-host check the user service listened on `127.0.0.1:6742` with two enabled detectors, `ASUS Aura Motherboard` and `Kingston Fury DDR5 DRAM`. The two occupied DIMMs were on PIIX4 SMBus port 0. OpenRGB's own connected client and the running panel's `GET /api/openrgb` returned the following inventory. Current deployments select detectors at startup using `rgb_discovery.py`.
 
 | Controller | SDK zones | Configured LEDs |
 |---|---|---|

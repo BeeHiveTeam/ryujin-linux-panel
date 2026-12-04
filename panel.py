@@ -8,6 +8,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from telemetry import sensors
+from host_inventory import read_host
 from openrgb_inventory import ProtocolError, read_inventory
 from hardware import (AURA_ID, LCD_ID, device_status, open_hid, send_report,
                       hid_command, HardwareWritesDisabled, WRITE_BLOCK_REASON)
@@ -223,6 +224,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
         elif self.path == "/":
             self.reply(200, PAGE, "text/html; charset=utf-8")
+        elif self.path == "/api/hardware":
+            self.reply_json(200, read_host())
         elif self.path == "/api/openrgb":
             try:
                 devices = read_inventory()
