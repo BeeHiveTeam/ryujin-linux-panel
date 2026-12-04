@@ -15,6 +15,7 @@ from hardware import (AURA_ID, LCD_ID, device_status, open_hid, send_report,
 from validation import validate_lcd, parse_request
 
 PORT = 18765
+ALTERNATE_TUNNEL_PORT = 28765
 HISTORY = deque(maxlen=360)
 LOCK = threading.Lock()
 AURA_LOCK = threading.Lock()
@@ -217,7 +218,11 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(code, json.dumps(data).encode(), "application/json")
 
     def valid_host(self):
-        return self.headers.get("Host") in {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+        hosts = self.headers.get_all("Host", [])
+        return len(hosts) == 1 and hosts[0] in {
+            f"{name}:{port}" for name in ("localhost", "127.0.0.1")
+            for port in (PORT, ALTERNATE_TUNNEL_PORT)
+        }
 
     def do_GET(self):
         if not self.valid_host():

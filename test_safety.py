@@ -84,10 +84,10 @@ class HTTPTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join()
 
-    def request(self, body, origin='http://127.0.0.1:18765'):
+    def request(self, body, origin='http://127.0.0.1:18765', host='127.0.0.1:18765', path='/api/lcd'):
         connection = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=3)
-        connection.request('POST', '/api/lcd', json.dumps(body),
-                           {'Host': '127.0.0.1:18765', 'Origin': origin, 'Content-Type': 'application/json'})
+        connection.request('POST', path, json.dumps(body),
+                           {'Host': host, 'Origin': origin, 'Content-Type': 'application/json'})
         response = connection.getresponse()
         status = response.status
         response.read()
@@ -104,6 +104,22 @@ class HTTPTests(unittest.TestCase):
 
     def test_bad_payload_rejected(self):
         self.assertEqual(self.request({'mode': []}), 400)
+
+    def test_alternate_ssh_tunnel_preserves_same_origin_rgb_controls(self):
+        body = {'target': 'a' * 64, 'color': '#123456'}
+        for name in ('127.0.0.1', 'localhost'):
+            host = f'{name}:28765'
+            with self.subTest(name=name), patch.object(panel, 'change_zone', return_value={}) as change:
+                self.assertEqual(self.request(body, 'http://' + host, host, '/api/openrgb/zone'), 200)
+                change.assert_called_once_with(body['target'], body['color'])
+
+    def test_alternate_tunnel_rejects_mismatched_origins_and_hosts(self):
+        with patch.object(panel, 'change_zone') as change:
+            for host, origin in [('127.0.0.1:28765', 'http://127.0.0.1:18765'),
+                                 ('untrusted.example:28765', 'http://untrusted.example:28765'),
+                                 ('127.0.0.1:28766', 'http://127.0.0.1:28766')]:
+                self.assertEqual(self.request({}, origin, host, '/api/openrgb/zone'), 403)
+            change.assert_not_called()
 
 
 if __name__ == '__main__':
