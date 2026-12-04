@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from telemetry import sensors
 from host_inventory import read_host
-from openrgb_inventory import ProtocolError, read_inventory
+from openrgb_inventory import ProtocolError, ZoneConflict, change_zone, read_inventory
 from hardware import (AURA_ID, LCD_ID, device_status, open_hid, send_report,
                       hid_command, HardwareWritesDisabled, WRITE_BLOCK_REASON)
 from validation import validate_lcd, parse_request
@@ -249,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        if self.path not in {"/api/aura", "/api/lcd"}:
+        if self.path not in {"/api/aura", "/api/lcd", "/api/openrgb/zone", "/api/openrgb/direct"}:
             self.send_error(404)
             return
         if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"]
@@ -274,10 +274,20 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(400, {"error": str(error)})
             return
         try:
-            if self.path == "/api/lcd":
+            if self.path.startswith("/api/openrgb/"):
+                result = change_zone(*value)
+                self.reply_json(200, result)
+                return
+            elif self.path == "/api/lcd":
                 set_lcd(value[0], value[1])
             else:
                 set_aura(value)
+        except ZoneConflict as error:
+            self.reply_json(409, {"error": str(error)})
+            return
+        except ProtocolError:
+            self.reply_json(503, {"error": "Нет подтверждения от OpenRGB. Обновите список зон."})
+            return
         except HardwareWritesDisabled as error:
             self.reply_json(503, {"error": str(error)})
             return
@@ -285,7 +295,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(503, {"error": "Нужно выдать приложению доступ к USB через udev"})
             return
         except OSError as error:
-            self.reply_json(503, {"error": str(error)})
+            message = "Связь с OpenRGB прервалась. Обновите список зон." if self.path.startswith("/api/openrgb/") else str(error)
+            self.reply_json(503, {"error": message})
             return
         self.reply_json(200, {"sent": True})
 

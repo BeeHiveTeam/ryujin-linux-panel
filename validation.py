@@ -13,6 +13,13 @@ def validate_lcd(mode, text):
 def parse_request(path, data):
     if not isinstance(data, dict):
         raise ValueError('Ожидается объект JSON')
+    if path in ('/api/openrgb/zone', '/api/openrgb/direct'):
+        fields = {'target', 'color'} if path.endswith('/zone') else {'target'}
+        if set(data) != fields or not isinstance(data['target'], str) or not re.fullmatch('[0-9a-f]{64}', data['target']):
+            raise ValueError('Некорректная зона OpenRGB')
+        if 'color' in fields and (not isinstance(data['color'], str) or not re.fullmatch('#[0-9a-fA-F]{6}', data['color'])):
+            raise ValueError('Ожидается цвет в формате #RRGGBB')
+        return data['target'], data.get('color')
     if path == '/api/lcd':
         if set(data) == {'animation'}:
             mode, text = data['animation'], 'RYUJIN II'

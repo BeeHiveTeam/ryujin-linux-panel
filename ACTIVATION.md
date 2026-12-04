@@ -29,7 +29,7 @@ During the initial reference-host check the user service listened on `127.0.0.1:
 | ASUS ROG CROSSHAIR X670E HERO | Addressable RGB Header 1, 2, 3 and 4 | 0 each, SDK reports a configurable range of 0–500 |
 | Kingston Fury DDR5 DRAM | Fury Slot 1 and Fury Slot 2 | 12 per zone |
 
-These are logical zone names. The length of a connected strip and the mapping of the four SDK channels to the physical connectors still require independent confirmation. The panel only requests SDK inventory. The Ryujin HID node retains its original root-only permissions.
+These are logical zone names. The length of a connected strip and the mapping of the four SDK channels to the physical connectors still require independent confirmation. The panel now offers independent color and off controls for the populated onboard and DIMM zones through OpenRGB. The Ryujin HID node retains its original root-only permissions.
 
 ### Ryujin II LCD
 

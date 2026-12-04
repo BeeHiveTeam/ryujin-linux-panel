@@ -1,7 +1,9 @@
 # Ryujin panel safety review — 2026-11-15
 
 ## Current release
-Read-only hardware mode. `hardware.require_hardware_writes()` unconditionally raises before opening a writable device and again before os.write. There is no HTTP or environment override. LCD/Aura buttons remain in the interface but are disabled. Sensor reads use Linux hwmon files only. No PWM, fan, pump, firmware, USB reset, driver unbind or bulk-upload operations are performed.
+The panel reads sensors through Linux hwmon. Direct HID writes remain blocked by `hardware.require_hardware_writes()` before opening the device and before os.write. There is no HTTP or environment override. The physical LCD controls are disabled.
+
+Lighting uses a separate connection to the loopback OpenRGB SDK. A user action can set a solid color or black on one recognized motherboard or memory zone. The backend checks the controller identity, zone layout, LED count and per-LED Direct mode before writing and reads back the SDK state. A separate action can switch an eligible lighting controller into Direct mode. Refresh and startup only read inventory. The panel exposes no OpenRGB save, resize or full-device write operation. The Kingston Fury DDR5 driver writes its cached colors to all installed modules on a zone update. On first use these cached colors can differ from the physical factory effect.
 
 ## Structure
 - panel.py: HTTP handling, telemetry history, experimental scene orchestration and profile storage.
@@ -22,7 +24,7 @@ Read-only hardware mode. `hardware.require_hardware_writes()` unconditionally ra
 - HTTP worker count and request reads were unbounded. Eight workers maximum, five-second socket timeout, 1024-byte JSON limit.
 
 ## Unverified hardware behavior
-The LCD ec 5c packet replaces multiple settings; unknown/current fields are not preserved. Do not enable this code for production until actual firmware-specific readback or a validated capture is available. HID acknowledgments prove a matching response, not visible output or cooling independence. Earlier six tests only checked mocked commands, not hardware safety. Aura Off channel mapping also needs physical confirmation. RAM is not supported.
+The LCD ec 5c packet replaces multiple settings, including unknown fields. Keep direct HID writes disabled until firmware-specific readback or a validated capture is available. Direct HID Aura channel mapping still needs physical confirmation. SDK readback verifies the controller's cached colors. Visible output needs independent observation.
 
 ## Validation
 Run `python3 -m unittest discover -s . -p 'test_*.py'` from this directory. Tests use mocks/loopback, not physical USB. Syntax-check extracted UI JavaScript with Node. No host reboot is required. Future release must preserve the write block until protocol and physical behavior are validated; do not simply remove it to enable buttons.

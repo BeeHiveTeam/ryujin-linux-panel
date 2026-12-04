@@ -49,22 +49,23 @@ class Wire:
 
 class InventoryTests(unittest.TestCase):
     def test_fragmented_responses_and_only_inventory_requests(self):
-        wire = Wire([(40, struct.pack("<I", 6)), (0, struct.pack("<I", 1)), (1, device_payload())])
+        wire = Wire([(40, struct.pack("<I", 1)), (0, struct.pack("<I", 1)), (1, device_payload())])
         with patch.object(sdk.socket, "create_connection", return_value=wire):
             board, = sdk.read_inventory()
         self.assertEqual((board["type"], board["name"]), ("motherboard", "Board"))
         self.assertEqual([(z["name"], z["leds"], z["maximum"]) for z in board["zones"]],
                          [("Onboard", 1, 1), ("Header 1", 0, 500)])
         self.assertEqual([(struct.unpack_from("<I", packet, 8)[0], packet[16:]) for packet in wire.sent],
-                         [(40, b"\x01\0\0\0"), (0, b""), (1, b"\x01\0\0\0")])
+                         [(40, b"\x06\0\0\0"), (0, b""), (1, b"\x01\0\0\0")])
+        self.assertNotIn("target", board["zones"][0])  # legacy index-based inventory is read only
 
     def test_rediscovery_does_not_mix_indices(self):
-        wire = Wire([(40, struct.pack("<I", 6)), (0, struct.pack("<I", 1)), (100, b"")])
+        wire = Wire([(40, struct.pack("<I", 1)), (0, struct.pack("<I", 1)), (100, b"")])
         with patch.object(sdk.socket, "create_connection", return_value=wire), self.assertRaises(sdk.ProtocolError):
             sdk.read_inventory()
 
     def test_online_empty_inventory(self):
-        wire = Wire([(40, struct.pack("<I", 6)), (0, struct.pack("<I", 0))])
+        wire = Wire([(40, struct.pack("<I", 1)), (0, struct.pack("<I", 0))])
         with patch.object(sdk.socket, "create_connection", return_value=wire):
             self.assertEqual(sdk.read_inventory(), [])
 

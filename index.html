@@ -27,6 +27,12 @@
     #rgb-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
     #rgb-list h4 { margin: 0 0 6px; }
     #rgb-list ul { margin: 0; padding-inline-start: 20px; }
+    #rgb-actions { border:0; padding:0; margin:12px 0 0; min-width:0; }
+    #rgb-list ul { list-style:none; padding:0; }
+    #rgb-list li { padding:9px 0; border-top:1px solid #29343e; }
+    #rgb-list .controls { margin-top:7px; }
+    #rgb-list input[type=color] { cursor:pointer; }
+    #rgb-feedback { margin:8px 0 0; }
     .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     button, select, input { font: inherit; }
     button, select { border: 1px solid #40516c; border-radius: 7px; background: #22314a; color: inherit; padding: 7px 11px; }
@@ -92,7 +98,6 @@
 <body>
 <main>
   <header><div><p class="eyebrow">Linux</p><h1>Ryujin Panel</h1></div><span id="status" class="badge" role="status">Соединение…</span></header>
-  <p class="card muted notice">Мониторинг активен · Управление оборудованием отложено. Здесь можно настроить предпросмотр; изменения на устройства не отправляются.</p>
   <div class="devices"><span class="badge" id="lcd-device">LCD · проверка…</span><span class="badge" id="aura-device">Aura · проверка…</span><span class="badge">Охлаждение · только чтение</span></div>
 <nav class="nav" aria-label="Разделы"><a href="#hardware">Оборудование</a><a href="#lcd">Экран</a><a href="#values">Мониторинг</a><a href="#aura">Подсветка</a></nav>
   <section class="card" id="hardware">
@@ -143,12 +148,12 @@
     <h2>Подсветка платы и памяти</h2>
     <div class="rgb-inventory">
       <div class="controls"><button id="rgb-refresh" type="button">Обновить список зон</button><span class="muted" id="rgb-status" role="status">Подключение к OpenRGB…</span></div>
-      <div id="rgb-list"></div>
+      <fieldset id="rgb-actions" aria-label="Управление зонами подсветки"><div id="rgb-list"></div></fieldset>
+      <p class="muted" id="rgb-feedback" role="status"></p>
     </div>
     <h3>Предпросмотр Aura</h3>
-    <p class="muted" id="aura-status">Проверка контроллера USB…</p>
-    <div class="controls"><label for="color">Цвет макета</label><input id="color" type="color" value="#426fff"><button id="apply" disabled>Применить</button><button id="off" disabled>Выключить всю Aura</button></div>
-    <div id="color-preview" class="color-preview"></div><div class="swatches" id="swatches" aria-label="Цветовые пресеты"></div><p class="muted" id="color-label"></p><p class="muted">Выключение: плата и её RGB/ARGB-разъёмы. Память и отдельные USB-устройства пока не управляются.</p><p id="feedback" class="muted" role="status"></p>
+    <div class="controls"><label for="color">Цвет макета</label><input id="color" type="color" value="#426fff"></div>
+    <div id="color-preview" class="color-preview"></div><div class="swatches" id="swatches" aria-label="Цветовые пресеты"></div><p class="muted" id="color-label"></p>
   </section>
 </main>
 <script>
@@ -215,42 +220,123 @@ async function refreshHardware() {
     status.textContent = "Нет связи с панелью. Повторю автоматически.";
   } finally { loadingHardware = false; }
 }
-async function refreshZones() {
-  const button = get("rgb-refresh"), status = get("rgb-status"), list = get("rgb-list");
-  if (button.disabled) return;
-  button.disabled = true;
-  status.textContent = "Читаю список OpenRGB…";
+const rgbDrafts = new Map();
+let rgbGeneration = 0, rgbReading = false, rgbWriting = false, rgbSignature = null;
+function rgbButton(label, accessible, action) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.setAttribute("aria-label", accessible);
+  b.addEventListener("click", action);
+  return b;
+}
+async function setLighting(zone, color, deviceName) {
+  if (rgbWriting) return;
+  rgbWriting = true;
+  ++rgbGeneration;
+  get("rgb-actions").disabled = get("rgb-refresh").disabled = true;
+  const msg = get("rgb-feedback"), direct = color === null;
+  msg.classList.remove("error");
+  msg.textContent = "Ожидаю подтверждения OpenRGB…";
   try {
-    const response = await fetch("/api/openrgb", {signal: AbortSignal.timeout(4500)});
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error);
-    const cards = data.devices.map(device => {
-      const card = document.createElement("section"), title = document.createElement("h4");
-      title.textContent = (device.type === "memory" ? "Память · " : "Плата · ") + device.name;
-      card.append(title);
-      const zones = document.createElement("ul");
-      for (const zone of device.zones) {
-        const row = document.createElement("li");
-        const size = zone.leds === 0 && zone.maximum > 0 ? "размер не задан" : zone.leds + " LED";
-        row.textContent = zone.name + " · " + size;
-        zones.append(row);
-      }
-      if (device.zones.length) card.append(zones);
-      else card.append(document.createTextNode("Контроллер не сообщил зон."));
-      return card;
+    const response = await fetch(direct ? "/api/openrgb/direct" : "/api/openrgb/zone", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(direct ? {target:zone.target} : {target:zone.target, color}),
+      signal:AbortSignal.timeout(8500)
     });
-    list.replaceChildren(...cards);
-    status.textContent = cards.length ? "OpenRGB подключён" : "OpenRGB подключён. Плата и память пока не обнаружены.";
-    if (cards.length && !data.devices.some(device => device.type === "memory")) {
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Команда не подтверждена.");
+    msg.textContent = direct ? deviceName + " · включён Direct" :
+      result.zone + " · OpenRGB подтвердил " + (result.color === "#000000" ? "выключение" : result.color);
+  } catch (error) {
+    msg.classList.add("error");
+    msg.textContent = error.name === "TimeoutError" ? "Время ожидания истекло. Проверьте состояние зоны." :
+      error.message || "Не удалось связаться с OpenRGB.";
+  } finally {
+    rgbWriting = false;
+    await refreshZones(true);
+    if (!rgbWriting) get("rgb-actions").disabled = false;
+  }
+}
+function rgbCard(device) {
+  const card = document.createElement("section"), title = document.createElement("h4");
+  title.textContent = (device.type === "memory" ? "Память · " : "Плата · ") + device.name;
+  card.append(title);
+  const supported = device.zones.find(z => z.target);
+  if (device.type === "memory" && /kingston.*fury/i.test(device.name) && device.zones.filter(z => z.target).length > 1) {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "При первом применении Kingston получает цвета обеих планок из OpenRGB. Исходный заводской эффект может измениться.";
+    card.append(note);
+  }
+  if (supported && !device.direct) {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "Режим " + (device.mode || "неизвестен") + ". Direct заменит общий эффект на всех зонах этого контроллера.";
+    card.append(note, rgbButton("Включить Direct", "Включить Direct для " + device.name,
+      () => setLighting(supported, null, device.name)));
+  }
+  const zones = document.createElement("ul");
+  for (const zone of device.zones) {
+    const row = document.createElement("li"), heading = document.createElement("div");
+    const size = zone.leds === 0 && zone.maximum > 0 ? "размер не задан" : zone.leds + " LED";
+    heading.textContent = zone.name + " · " + size;
+    row.append(heading);
+    if (zone.target && device.direct) {
+      row.dataset.target = zone.target;
+      const state = document.createElement("small"), controls = document.createElement("div");
+      state.className = "muted";
+      state.textContent = zone.color ? "В OpenRGB · " + zone.color : "В OpenRGB · несколько цветов";
+      const picker = document.createElement("input");
+      picker.type = "color";
+      picker.setAttribute("aria-label", "Цвет · " + zone.name);
+      picker.value = rgbDrafts.get(zone.target) || (zone.color && zone.color !== "#000000" ? zone.color : "#62e5ef");
+      picker.addEventListener("input", () => rgbDrafts.set(zone.target, picker.value));
+      controls.className = "controls";
+      controls.append(picker,
+        rgbButton("Применить", "Применить цвет · " + zone.name, () => setLighting(zone, picker.value, device.name)),
+        rgbButton("Выключить", "Выключить · " + zone.name, () => setLighting(zone, "#000000", device.name)));
+      row.append(state, controls);
+    }
+    zones.append(row);
+  }
+  if (device.zones.length) card.append(zones);
+  else card.append(document.createTextNode("Контроллер не сообщил зон."));
+  return card;
+}
+async function refreshZones(force = false) {
+  if (rgbWriting || (rgbReading && !force)) return;
+  const generation = ++rgbGeneration;
+  rgbReading = true;
+  const button = get("rgb-refresh"), status = get("rgb-status"), list = get("rgb-list");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/openrgb", {signal: AbortSignal.timeout(5500)});
+    const data = await response.json();
+    if (generation !== rgbGeneration) return;
+    if (!response.ok) throw new Error(data.error);
+    const signature = JSON.stringify(data.devices);
+    if (signature !== rgbSignature) {
+      const targets = new Set(data.devices.flatMap(d => d.zones.map(z => z.target)));
+      for (const key of rgbDrafts.keys()) if (!targets.has(key)) rgbDrafts.delete(key);
+      list.replaceChildren(...data.devices.map(rgbCard));
+      rgbSignature = signature;
+    }
+    status.textContent = data.devices.length ? "OpenRGB подключён" : "OpenRGB подключён. Плата и память пока не обнаружены.";
+    if (data.devices.length && !data.devices.some(device => device.type === "memory")) {
       status.textContent += " · Память не обнаружена";
     }
   } catch (error) {
+    if (generation !== rgbGeneration) return;
+    rgbSignature = null;
     list.replaceChildren();
     status.textContent = error.name === "TimeoutError" ? "Время ожидания OpenRGB истекло." :
       (error.message || "Не удалось загрузить список зон.");
-  } finally { button.disabled = false; }
+  } finally {
+    if (generation === rgbGeneration) { button.disabled = false; rgbReading = false; }
+  }
 }
-get("rgb-refresh").addEventListener("click", refreshZones);
+get("rgb-refresh").addEventListener("click", () => refreshZones());
 function refreshInventory() {
   if (!document.hidden) {
     refreshHardware();
@@ -263,10 +349,7 @@ refreshInventory();
 const formatTime = time => new Date(time * 1000).toLocaleTimeString("ru-RU");
 const finite = Number.isFinite;
 let samples = [];
-let available = false;
-let applying = false;
 let lcdAvailable = false;
-let lcdApplying = false;
 const valueNodes = new Map();
 const rangeNodes = new Map();
 let connected = false;
@@ -361,10 +444,6 @@ function draw() {
   plot("temperatures", "temp-legend", rows, series.slice(0, 2), seconds, true);
   plot("speeds", "rpm-legend", rows, series.slice(2), seconds, false);
 }
-function updateButtons() {
-  // This UI release intentionally has no hardware mutation handlers.
-  for (const id of ["apply", "off", "lcd-apply", "lcd-off"]) get(id).disabled = true;
-}
 async function refresh() {
   try {
     const response = await fetch("/api/status", {signal: AbortSignal.timeout(4000)});
@@ -380,8 +459,6 @@ async function refresh() {
     status.classList.toggle("error", !healthy);
     get("values").classList.toggle("stale", !healthy);
     status.textContent = healthy ? "Обновлено в " + formatTime(latest.time) : "Нет свежих данных для графиков";
-    available = data.aura.writable;
-    get("aura-status").textContent = available ? "Контроллер Aura готов · 0b05:18f3" : data.aura.write_block_reason || (data.aura.detected ? "Контроллер найден. Для смены цвета требуется правило доступа udev." : "Контроллер Aura не найден.");
     lcdAvailable = data.lcd.writable;
     const lcdStatus = get("lcd-status");
     lcdStatus.classList.toggle("error", Boolean(data.lcd.error));
@@ -401,15 +478,13 @@ async function refresh() {
   } catch {
     connected = false;
     get("values").classList.add("stale");
-    get("lcd-status").textContent = get("aura-status").textContent = "Нет связи. Отображаются последние полученные данные.";
+    get("lcd-status").textContent = "Нет связи. Отображаются последние полученные данные.";
     get("lcd-device").textContent = "LCD · нет связи";
     get("aura-device").textContent = "Aura · нет связи";
-    available = false;
     lcdAvailable = false;
     get("status").textContent = "Связь с панелью прервана";
     get("status").classList.add("error");
   }
-  updateButtons();
   setTimeout(refresh, 5000);
 }
 
