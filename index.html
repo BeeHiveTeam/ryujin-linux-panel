@@ -31,16 +31,19 @@
         </header>
         <div class="view-content">
           <div class="values metric-strip" id="values" role="group" aria-label="Текущие показания"></div>
-          <div class="toolbar section-head">
+          <div class="toolbar section-head" id="history-day">
             <div>
               <h2>История датчиков</h2>
               <p class="muted" id="history-summary">Интервал измерений — 5 секунд</p>
+              <p class="muted" id="archive-warning" role="status" hidden>Запись на диск приостановлена. Панель повторит попытку автоматически.</p>
+              <p class="muted" id="history-feedback" role="status" hidden></p>
             </div>
             <div class="controls">
               <label for="period">Период</label>
               <select id="period">
                 <option value="300">5 минут</option>
                 <option value="1800" selected>30 минут</option>
+                <option value="86400">24 часа</option>
               </select>
               <button id="export-csv" type="button" disabled>Скачать CSV</button>
             </div>
@@ -58,6 +61,18 @@
               <div class="legend" id="rpm-legend"></div>
             </article>
           </div>
+          <details class="card day-peaks" id="day-peaks" open hidden>
+            <summary>Пики CPU за сутки</summary>
+            <div class="controls peak-controls">
+              <label for="peak-mode">Показать</label>
+              <select id="peak-mode">
+                <option value="spikes">Самые высокие всплески</option>
+                <option value="hours">Максимумы по часам</option>
+              </select>
+            </div>
+            <p class="muted" id="peak-description"></p>
+            <ol id="peak-list"></ol>
+          </details>
         </div>
       </section>
 
@@ -417,10 +432,56 @@ function refreshInventory() {
   }
 }
 const clockFormat = new Intl.DateTimeFormat("ru-RU", {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+const dayClock = new Intl.DateTimeFormat("ru-RU", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"});
 const temperatureFormat = new Intl.NumberFormat("ru-RU", {minimumFractionDigits:1, maximumFractionDigits:1});
 const formatTime = time => clockFormat.format(time * 1000);
+const formatDay = time => dayClock.format(time * 1000);
 const finite = Number.isFinite;
 let samples = [];
+let dayData = null, dayLoading = false, dayError = "", nextDayFetch = 0;
+const dailyPeriod = () => get("period").value === "86400";
+
+function drawPeakList() {
+  const hourly = get("peak-mode").value === "hours";
+  const peaks = (hourly ? dayData?.peaks : dayData?.spikes) || [];
+  get("peak-description").textContent = hourly ? "Максимум каждого часа, от новых к старым. Время местное." :
+    peaks.length ? "До 10 самых высоких всплесков с интервалом от 5 минут. Время местное." :
+    "Пока нет всплесков, для которых зафиксированы и рост, и снижение температуры.";
+  const fragment = document.createDocumentFragment();
+  for (const peak of peaks) {
+    const item = document.createElement("li"), time = document.createElement("time");
+    const value = document.createElement("strong");
+    time.dateTime = new Date(peak.time * 1000).toISOString();
+    time.textContent = formatDay(peak.time);
+    value.textContent = temperatureFormat.format(peak.cpu) + " °C";
+    item.append(time, value); fragment.append(item);
+  }
+  get("peak-list").replaceChildren(fragment);
+}
+get("peak-mode").onchange = drawPeakList;
+
+async function refreshDay(force = false) {
+  if (!dailyPeriod() || get("overview").hidden || document.hidden || dayLoading ||
+      (!force && Date.now() < nextDayFetch)) return;
+  dayLoading = true;
+  try {
+    const response = await fetch("/api/history/24h", {signal: AbortSignal.timeout(10000)});
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (!Array.isArray(data.buckets) || !Array.isArray(data.peaks)) throw new Error();
+    dayData = data;
+    dayError = "";
+    nextDayFetch = Date.now() + 30000;
+    drawPeakList();
+  } catch {
+    dayError = dayData ? "Архив недоступен. Последнее обновление " + formatDay(dayData.end) + "." :
+      "Архив недоступен. Повторю автоматически.";
+    nextDayFetch = Date.now() + 10000;
+  } finally {
+    dayLoading = false;
+    if (dailyPeriod()) draw();
+  }
+}
 const valueNodes = new Map();
 const rangeNodes = new Map();
 for (const [key, label, color] of series) {
@@ -444,7 +505,7 @@ for (const [key, label, color] of series) {
   get("values").append(card);
   valueNodes.set(key, number);
 }
-function plot(id, legendId, rows, lines, isTemp) {
+function plot(id, legendId, rows, lines, isTemp, day) {
   const canvas = get(id);
   const box = canvas.getBoundingClientRect();
   const ratio = window.devicePixelRatio || 1;
@@ -465,10 +526,11 @@ function plot(id, legendId, rows, lines, isTemp) {
   }
   ctx.font = "11px system-ui";
   ctx.fillStyle = "#a7b3c6";
-  const numbers = rows.flatMap(row => lines.map(([key]) => row[key])).filter(finite);
+  const numbers = rows.flatMap(row => lines.flatMap(([key]) =>
+    day ? [row.min[key], row.max[key]] : [row[key]])).filter(finite);
   if (!numbers.length) { ctx.fillText("Нет данных", 12, 22); return; }
   const top = 14, left = 43, right = width - 14, bottom = height - 23;
-  const newest = rows.at(-1).time, oldest = rows[0].time;
+  const newest = day ? day.end : rows.at(-1).time, oldest = day ? day.start : rows[0].time;
   const lowest = Math.min(...numbers), highest = Math.max(...numbers);
   let step = isTemp ? 5 : 250;
   while (highest - lowest > 6 * step) step *= 2;
@@ -490,13 +552,26 @@ function plot(id, legendId, rows, lines, isTemp) {
     ctx.fillText(formatTime(newest), x(newest), height - 4);
   } else {
     ctx.textAlign = "left";
-    ctx.fillText(formatTime(oldest), left, height - 4);
+    ctx.fillText(day ? formatDay(oldest) : formatTime(oldest), left, height - 4);
     ctx.textAlign = "right";
-    ctx.fillText(formatTime(newest), right, height - 4);
+    ctx.fillText(day ? formatDay(newest) : formatTime(newest), right, height - 4);
   }
   for (const [key, , color] of lines) {
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
+    if (day) {
+      for (const row of rows) {
+        const low = row.min[key], high = row.max[key];
+        if (!finite(low) || !finite(high)) continue;
+        const startX = x(row.first), span = Math.max(1.5, x(row.last) - startX);
+        const topY = y(high);
+        ctx.globalAlpha = .4;
+        ctx.fillRect(startX, topY, span, Math.max(1.5, y(low) - topY));
+        ctx.globalAlpha = 1;
+        ctx.fillRect(startX, topY, span, 1.5);
+      }
+      continue;
+    }
     ctx.lineWidth = 2;
     ctx.beginPath();
     let previous = null;
@@ -516,29 +591,40 @@ function plot(id, legendId, rows, lines, isTemp) {
 function draw() {
   const latest = samples.at(-1);
   const seconds = Number(get("period").value);
-  const rows = latest ? samples.filter(row => row.time >= latest.time - seconds) : [];
-  const cpuPeak = rows.reduce((peak, row) =>
-    finite(row.cpu) && (!peak || row.cpu > peak.cpu) ? row : peak, null);
+  const daily = dailyPeriod(), day = daily ? dayData : null;
+  const rows = daily ? day?.buckets || [] : latest ? samples.filter(row => row.time >= latest.time - seconds) : [];
+  const candidates = daily ? day?.peaks || [] : rows;
+  const cpuPeak = candidates.reduce((peak, row) => finite(row.cpu) &&
+    (!peak || row.cpu > peak.cpu || (row.cpu === peak.cpu && row.time < peak.time)) ? row : peak, null);
   const peakNote = get("cpu-peak");
   peakNote.hidden = !cpuPeak;
-  peakNote.textContent = cpuPeak ? "Пик CPU " + temperatureFormat.format(cpuPeak.cpu) + " °C в " + formatTime(cpuPeak.time) : "";
+  peakNote.textContent = cpuPeak ? "Пик CPU " + temperatureFormat.format(cpuPeak.cpu) + " °C в " +
+    (daily ? formatDay(cpuPeak.time) : formatTime(cpuPeak.time)) : "";
+  get("day-peaks").hidden = !daily || !day?.peaks.length;
   for (const [key, value] of valueNodes) {
     const number = latest?.[key];
     const temp = key === "liquid" || key === "cpu";
     const format = n => temp ? temperatureFormat.format(n) : Math.round(n).toString();
     value.textContent = finite(number) ? format(number) : "—";
-    const values = rows.map(row => row[key]).filter(finite);
+    const values = rows.flatMap(row => daily ? [row.min[key], row.max[key]] : [row[key]]).filter(finite);
     rangeNodes.get(key).textContent = values.length ? "Мин " + format(Math.min(...values)) + " / макс " + format(Math.max(...values)) : "Нет данных за период";
     const preview = get("lcd-" + key);
     if (preview) preview.textContent = finite(number) ? value.textContent + (temp ? " °C" : " об/мин") : "—";
   }
   get("export-csv").disabled = !rows.length;
-  get("history-summary").textContent = !rows.length ? "Пока нет замеров" : rows.length === 1 ?
+  get("history-feedback").hidden = !daily || !dayError;
+  get("history-feedback").textContent = daily ? dayError : "";
+  if (daily) {
+    get("history-summary").textContent = !day ? (dayError ? "Суточная история" : "Загружаю суточную историю…") :
+      !rows.length ? "За последние 24 часа пока нет замеров" :
+      formatDay(rows[0].first) + " – " + formatDay(rows.at(-1).last) + " · замеров: " +
+      rows.reduce((count, row) => count + row.count, 0) + ". Полосы показывают минимум и максимум за 5 минут.";
+  } else get("history-summary").textContent = !rows.length ? "Пока нет замеров" : rows.length === 1 ?
     "Первый замер в " + formatTime(rows[0].time) :
     formatTime(rows[0].time) + " – " + formatTime(rows.at(-1).time) + " · замеров: " + rows.length;
   if (!get("overview").hidden) {
-    plot("temperatures", "temp-legend", rows, series.slice(0, 2), true);
-    plot("speeds", "rpm-legend", rows, series.slice(2), false);
+    plot("temperatures", "temp-legend", rows, series.slice(0, 2), true, day);
+    plot("speeds", "rpm-legend", rows, series.slice(2), false, day);
   }
 }
 async function refresh() {
@@ -547,6 +633,7 @@ async function refresh() {
     if (!response.ok) throw new Error();
     const data = await response.json();
     samples = data.samples;
+    get("archive-warning").hidden = !data.archive_error;
     get("lcd-device").textContent = data.lcd.detected ? "USB Ryujin II · обнаружен" : "USB Ryujin II · не найден";
     get("aura-device").textContent = data.aura.detected ? "USB Aura · обнаружен" : "USB Aura · не найден";
     const latest = samples.at(-1);
@@ -585,6 +672,7 @@ async function refresh() {
     status.dataset.state = "offline";
     if (status.textContent !== "Нет связи") status.textContent = "Нет связи";
   }
+  refreshDay();
   setTimeout(refresh, 5000);
 }
 
@@ -794,19 +882,36 @@ try {
   if (typeof draft?.text === "string") get("lcd-text").value = draft.text.slice(0,96);
   if (/^#[0-9a-f]{6}$/i.test(draft?.color)) get("color").value = draft.color;
 } catch {}
-get("export-csv").onclick = () => {
-  const latest = samples.at(-1); if (!latest) return;
-  const rows = samples.filter(row => row.time >= latest.time - Number(get("period").value));
-  const csv = ["time_utc," + series.map(([key]) => key).join(","), ...rows.map(row =>
-    new Date(row.time * 1000).toISOString() + "," + series.map(([key]) => finite(row[key]) ? row[key] : "").join(","))].join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
-  const link = document.createElement("a"); link.href = url; link.download = "ryujin-telemetry.csv";
+get("export-csv").onclick = async () => {
+  const daily = dailyPeriod();
+  let blob;
+  if (daily) {
+    try {
+      const response = await fetch("/api/history/24h.csv", {signal: AbortSignal.timeout(20000)});
+      if (!response.ok) throw new Error();
+      blob = await response.blob();
+    } catch {
+      dayError = "Не удалось скачать суточный CSV. Повторите попытку.";
+      draw();
+      return;
+    }
+  } else {
+    const latest = samples.at(-1); if (!latest) return;
+    const rows = samples.filter(row => row.time >= latest.time - Number(get("period").value));
+    const csv = ["time_utc," + series.map(([key]) => key).join(","), ...rows.map(row =>
+      new Date(row.time * 1000).toISOString() + "," + series.map(([key]) => finite(row[key]) ? row[key] : "").join(","))].join("\r\n");
+    blob = new Blob([csv], {type:"text/csv;charset=utf-8"});
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a"); link.href = url;
+  link.download = daily ? "ryujin-24h.csv" : "ryujin-telemetry.csv";
   link.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
 };
 const navLinks = [...document.querySelectorAll(".nav a[data-nav]")];
 const views = [...document.querySelectorAll(".panel-view[data-view]")];
 function selectView(moveFocus = false) {
   const fragment = location.hash.slice(1);
+  if (fragment === "history-day") get("period").value = "86400";
   const anchor = get(fragment);
   const current = anchor?.closest(".panel-view") || get("overview");
   for (const view of views) view.hidden = view !== current;
@@ -823,7 +928,7 @@ function selectView(moveFocus = false) {
   } else if (moveFocus) {
     window.scrollTo({top:0, behavior:"instant"});
   }
-  if (current.id === "overview") requestAnimationFrame(draw);
+  if (current.id === "overview") { requestAnimationFrame(draw); refreshDay(); }
   refreshInventory();
 }
 get("skip-to-view").addEventListener("click", event => {
@@ -832,12 +937,22 @@ get("skip-to-view").addEventListener("click", event => {
 });
 window.addEventListener("hashchange", () => selectView(true));
 document.addEventListener("visibilitychange", refreshInventory);
+document.addEventListener("visibilitychange", () => refreshDay());
 setInterval(refreshInventory, 30000);
+try {
+  const preference = localStorage.getItem("ryujin-history-period");
+  if (["300","1800","86400"].includes(preference)) get("period").value = preference;
+} catch {}
 selectView();
 previewScene(); colorPreview();
 restoreMedia();
 setInterval(() => { if (get("animation").value === "clock") previewScene(); }, 1000);
-get("period").onchange = draw;
+get("period").onchange = () => {
+  if (!dailyPeriod() && location.hash === "#history-day") history.replaceState(null, "", "#overview");
+  try { localStorage.setItem("ryujin-history-period", get("period").value); } catch {}
+  draw();
+  refreshDay(true);
+};
 window.addEventListener("resize", draw);
 refresh();
 </script>

@@ -1,6 +1,8 @@
 from datetime import datetime
 import json
+import logging
 import os
+import sqlite3
 import tempfile
 import threading
 import time
@@ -8,6 +10,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from telemetry import sensors
+from history_store import DAY, HistoryStore, default_path
 from host_inventory import read_host
 from openrgb_inventory import ProtocolError, ZoneConflict, change_zone, read_inventory
 from hardware import (AURA_ID, LCD_ID, device_status, open_hid, send_report,
@@ -18,6 +21,9 @@ PORT = 18765
 ALTERNATE_TUNNEL_PORT = 28765
 HISTORY = deque(maxlen=360)
 LOCK = threading.Lock()
+ARCHIVE = HistoryStore(default_path())
+ARCHIVE_ERROR = False
+ARCHIVE_EXCEPTIONS = (OSError, sqlite3.Error)
 AURA_LOCK = threading.Lock()
 LCD_LOCK = threading.RLock()
 LCD_METRICS = (
@@ -67,11 +73,47 @@ UI_FILES = {
 }
 
 
+def archive_health(error=None):
+    global ARCHIVE_ERROR
+    with LOCK:
+        changed = ARCHIVE_ERROR != (error is not None)
+        ARCHIVE_ERROR = error is not None
+    if changed:
+        if error is not None:
+            logging.warning("Telemetry archive unavailable: %s", error)
+        else:
+            logging.info("Telemetry archive available again")
+
+
+def restore_history():
+    try:
+        readings = ARCHIVE.recent(time.time())
+    except ARCHIVE_EXCEPTIONS as error:
+        archive_health(error)
+        return
+    with LOCK:
+        HISTORY.clear()
+        HISTORY.extend(readings)
+
+
 def sample():
+    pending = deque(maxlen=DAY // 5 + 1)
+    retry_at = 0
     while True:
         reading = sensors()
         with LOCK:
             HISTORY.append(reading)
+        pending.append(reading)
+        if time.monotonic() >= retry_at:
+            try:
+                ARCHIVE.save(pending, time.time())
+            except ARCHIVE_EXCEPTIONS as error:
+                archive_health(error)
+                retry_at = time.monotonic() + 30
+            else:
+                pending.clear()
+                archive_health()
+                retry_at = 0
         time.sleep(5)
 
 
@@ -252,13 +294,26 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/status":
             with LOCK:
                 readings = list(HISTORY)
+                archive_error = ARCHIVE_ERROR
             with LCD_LOCK:
                 lcd_state = dict(LCD_STATE)
             self.reply_json(200, {
                 "samples": readings,
+                "archive_error": archive_error,
                 "aura": device_status(AURA_ID),
                 "lcd": {**device_status(LCD_ID), **lcd_state},
             })
+        elif self.path in ("/api/history/24h", "/api/history/24h.csv"):
+            csv_export = self.path.endswith(".csv")
+            try:
+                data = ARCHIVE.day_csv(time.time()) if csv_export else ARCHIVE.day(time.time())
+            except ARCHIVE_EXCEPTIONS:
+                self.reply_json(503, {"error": "Архив показаний временно недоступен."})
+            else:
+                if csv_export:
+                    self.reply(200, data, "text/csv; charset=utf-8")
+                else:
+                    self.reply_json(200, data)
         else:
             self.send_error(404)
 
@@ -316,6 +371,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    restore_history()
     threading.Thread(target=sample, daemon=True).start()
     threading.Thread(target=update_lcd, daemon=True).start()
     server = BoundedHTTPServer(("127.0.0.1", PORT), Handler)

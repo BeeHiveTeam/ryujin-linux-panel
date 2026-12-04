@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import hardware
 import panel
+from history_store import HistoryStore
 from validation import parse_request
 
 
@@ -71,6 +72,29 @@ class SafetyTests(unittest.TestCase):
             self.assertIsNone(panel.LCD_STATE['mode'])
 
 
+class SamplerTests(unittest.TestCase):
+    def test_disk_failure_keeps_live_samples_and_retries_the_backlog(self):
+        readings = [{"time": panel.time.time() - i, "cpu": 45 + i} for i in (3, 2, 1)]
+        batches = []
+
+        def save(pending, now):
+            batches.append(list(pending))
+            if len(batches) == 1:
+                raise OSError("disk full")
+
+        with patch.object(panel, "HISTORY", panel.deque(maxlen=360)), patch.object(panel, "ARCHIVE_ERROR", False), \
+                patch.object(panel.ARCHIVE, "save", side_effect=save), \
+                patch.object(panel, "sensors", side_effect=readings), \
+                patch.object(panel.time, "monotonic", side_effect=(100, 100, 105, 135)), \
+                patch.object(panel.time, "sleep", side_effect=(None, None, InterruptedError)), \
+                self.assertLogs(level="WARNING"):
+            with self.assertRaises(InterruptedError):
+                panel.sample()
+            self.assertEqual(list(panel.HISTORY), readings)
+            self.assertEqual(batches, [readings[:1], readings])
+            self.assertFalse(panel.ARCHIVE_ERROR)
+
+
 class HTTPTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -123,6 +147,34 @@ class HTTPTests(unittest.TestCase):
                             self.assertIn(b'.app-shell', body)
                     finally:
                         conn.close()
+
+    def test_daily_archive_and_csv_use_saved_samples_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = HistoryStore(Path(directory) / "history.sqlite3")
+            try:
+                stamp = panel.time.time() - 3
+                store.save([{"time": stamp, "cpu": 71.125, "pump": 2720}], stamp)
+                with patch.object(panel, "ARCHIVE", store), patch.object(panel, "sensors") as sense, \
+                        patch.object(panel, "open_hid") as usb, patch.object(panel, "change_zone") as rgb:
+                    for endpoint in ("/api/history/24h", "/api/history/24h.csv"):
+                        for host, expected in (("127.0.0.1:28765", 200), ("foreign:28765", 403)):
+                            conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+                            try:
+                                conn.request("GET", endpoint, headers={"Host": host})
+                                response = conn.getresponse()
+                                self.assertEqual(response.status, expected)
+                                body = response.read()
+                                if expected == 200 and endpoint.endswith(".csv"):
+                                    self.assertIn(b"71.125,2720", body)
+                                if expected == 200 and not endpoint.endswith(".csv"):
+                                    self.assertEqual(json.loads(body)["peaks"], [{"time": stamp, "cpu": 71.125}])
+                            finally:
+                                conn.close()
+                    sense.assert_not_called()
+                    usb.assert_not_called()
+                    rgb.assert_not_called()
+            finally:
+                store.close()
 
     def test_alternate_ssh_tunnel_preserves_same_origin_rgb_controls(self):
         body = {'target': 'a' * 64, 'color': '#123456'}

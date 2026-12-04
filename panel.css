@@ -297,6 +297,15 @@ button, input, select, summary, a { -webkit-tap-highlight-color: transparent; }
 .chart-unit { color: var(--muted); font: .78rem var(--mono); letter-spacing: 0; }
 .chart-panel canvas { display: block; width: 100%; height: clamp(185px, 16vw, 240px); }
 .chart-note:not(:empty) { margin-top: .8rem; color: var(--secondary); font-size: .79rem; font-variant-numeric: tabular-nums; }
+.day-peaks { margin-top: 1rem; padding: 1rem 1.4rem; }
+.day-peaks summary { font-weight: 650; }
+.peak-controls { margin-top: .8rem; }
+.day-peaks p { margin: .7rem 0; }
+.day-peaks ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: .3rem 1.5rem; padding: 0; margin: .5rem 0 0; list-style: none; }
+.day-peaks li { display: flex; justify-content: space-between; gap: .6rem; padding: .5rem 0; border-top: 1px solid var(--line-soft); font-variant-numeric: tabular-nums; }
+.day-peaks time { color: var(--secondary); }
+.day-peaks strong { color: var(--amber); }
+#archive-warning, #history-feedback { color: var(--amber); }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .95rem; margin-top: .75rem; }
 .legend span { display: inline-flex; align-items: center; gap: .4rem; color: var(--secondary); font-size: .76rem; }
 .legend span::before { width: .65rem; height: 3px; flex-basis: .65rem; background: var(--color); }
