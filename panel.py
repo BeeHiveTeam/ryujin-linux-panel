@@ -21,6 +21,7 @@ PORT = 18765
 ALTERNATE_TUNNEL_PORT = 28765
 HISTORY = deque(maxlen=360)
 LOCK = threading.Lock()
+CURRENT_PWM_PERCENT = None
 ARCHIVE = HistoryStore(default_path())
 ARCHIVE_ERROR = False
 ARCHIVE_EXCEPTIONS = (OSError, sqlite3.Error)
@@ -86,6 +87,7 @@ def archive_health(error=None):
 
 
 def restore_history():
+    global CURRENT_PWM_PERCENT
     try:
         readings = ARCHIVE.recent(time.time())
     except ARCHIVE_EXCEPTIONS as error:
@@ -94,14 +96,17 @@ def restore_history():
     with LOCK:
         HISTORY.clear()
         HISTORY.extend(readings)
+        CURRENT_PWM_PERCENT = None
 
 
 def sample():
+    global CURRENT_PWM_PERCENT
     pending = deque(maxlen=DAY // 5 + 1)
     retry_at = 0
     while True:
         reading = sensors()
         with LOCK:
+            CURRENT_PWM_PERCENT = reading.pop("pwm_percent", None)
             HISTORY.append(reading)
         pending.append(reading)
         if time.monotonic() >= retry_at:
@@ -295,10 +300,12 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 readings = list(HISTORY)
                 archive_error = ARCHIVE_ERROR
+                pwm_percent = CURRENT_PWM_PERCENT
             with LCD_LOCK:
                 lcd_state = dict(LCD_STATE)
             self.reply_json(200, {
                 "samples": readings,
+                "pwm_percent": pwm_percent,
                 "archive_error": archive_error,
                 "aura": device_status(AURA_ID),
                 "lcd": {**device_status(LCD_ID), **lcd_state},

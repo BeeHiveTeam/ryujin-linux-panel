@@ -226,15 +226,28 @@ button, input, select, summary, a { -webkit-tap-highlight-color: transparent; }
 }
 
 /* Numeric channels and the chart legend use the same series colors. */
-.metric-strip {
+.metric-strip, .radiator-readings {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--metric-columns, 4), minmax(0, 1fr));
   gap: 1px;
+}
+.metric-strip {
   padding: 1px;
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--line);
 }
+.radiator-readings, .radiator-heading { grid-column: 1 / -1; }
+.radiator-heading, .metric-reading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; }
+.radiator-heading {
+  padding: .5rem clamp(.85rem, 1.5vw, 1.3rem);
+  background: var(--well);
+  color: var(--secondary);
+  font-size: .82rem;
+  font-weight: 560;
+}
+.pwm-reading { color: var(--muted); font: .76rem var(--mono); white-space: nowrap; }
+.pwm-reading b { color: var(--text); font-weight: 560; }
 .metric-strip .metric-card {
   --channel: var(--secondary);
   display: flex;
@@ -527,7 +540,7 @@ summary::marker { color: var(--accent); }
   .nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
   .nav a { padding: .52rem .1rem; min-height: 44px; font-size: .78rem; }
   .workspace { padding-bottom: 2.2rem; }
-  .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-strip { --metric-columns: 2; }
   .metric, .metric-label, .range { max-width: 100%; overflow-wrap: anywhere; }
   .device-list { grid-template-columns: minmax(0, 1fr); }
   .view-head, .section-head, .toolbar { align-items: flex-start; }

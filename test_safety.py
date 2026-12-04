@@ -73,6 +73,26 @@ class SafetyTests(unittest.TestCase):
 
 
 class SamplerTests(unittest.TestCase):
+    def test_live_pwm_expires_on_disconnect_and_stays_out_of_archive(self):
+        duty = {"pump": 100, "internal": 0, "radiator": 63}
+        readings = [{"time": 1, "pump": 2700, "pwm_percent": duty}, {"time": 6, "cpu": 45}]
+        observed = []
+        archived = []
+
+        def finish_sample(_):
+            observed.append(panel.CURRENT_PWM_PERCENT)
+            if len(observed) == 2:
+                raise InterruptedError
+
+        with patch.object(panel, "HISTORY", panel.deque(maxlen=360)), patch.object(panel, "CURRENT_PWM_PERCENT", None), \
+                patch.object(panel, "sensors", side_effect=readings), patch.object(panel.time, "sleep", finish_sample), \
+                patch.object(panel.ARCHIVE, "save", side_effect=lambda rows, now: archived.extend(rows)):
+            with self.assertRaises(InterruptedError):
+                panel.sample()
+            self.assertEqual(observed, [duty, None])
+            self.assertEqual(archived, [{"time": 1, "pump": 2700}, {"time": 6, "cpu": 45}])
+            self.assertEqual(list(panel.HISTORY), archived)
+
     def test_disk_failure_keeps_live_samples_and_retries_the_backlog(self):
         readings = [{"time": panel.time.time() - i, "cpu": 45 + i} for i in (3, 2, 1)]
         batches = []

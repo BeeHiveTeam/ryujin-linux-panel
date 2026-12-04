@@ -9,9 +9,16 @@ def read_number(path, divisor=1):
         return None
 
 
-def sensors():
+def read_pwm_percent(path):
+    raw = read_number(path)
+    if raw is None or not 0 <= raw <= 255:
+        return None
+    return round(raw * 100 / 255)
+
+
+def sensors(hwmon_root=Path("/sys/class/hwmon")):
     result = {"time": time.time()}
-    for device in Path("/sys/class/hwmon").glob("hwmon*"):
+    for device in hwmon_root.glob("hwmon*"):
         try:
             name = (device / "name").read_text().strip()
         except OSError:
@@ -20,6 +27,11 @@ def sensors():
             result["liquid"] = read_number(device / "temp1_input", 1000)
             for index, label in enumerate(("pump", "internal", "fan1", "fan2", "fan3", "fan4"), 1):
                 result[label] = read_number(device / f"fan{index}_input")
+            result["pwm_percent"] = {
+                "pump": read_pwm_percent(device / "pwm1"),
+                "internal": read_pwm_percent(device / "pwm2"),
+                "radiator": read_pwm_percent(device / "pwm3"),
+            }
         if name == "k10temp":
             result["cpu"] = read_number(device / "temp1_input", 1000)
     return result

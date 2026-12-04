@@ -30,7 +30,14 @@
           <div class="view-actions last-sample">Последний замер <time id="last-update">—</time></div>
         </header>
         <div class="view-content">
-          <div class="values metric-strip" id="values" role="group" aria-label="Текущие показания"></div>
+          <div class="values metric-strip" id="values" role="group" aria-label="Текущие показания">
+            <div class="radiator-readings" id="radiator-readings" role="group" aria-labelledby="radiator-label">
+              <div class="radiator-heading">
+                <span id="radiator-label">Вентиляторы радиатора</span>
+                <span class="pwm-reading">Общий PWM <b id="pwm-radiator">—</b></span>
+              </div>
+            </div>
+          </div>
           <div class="toolbar section-head" id="history-day">
             <div>
               <h2>История датчиков</h2>
@@ -484,6 +491,7 @@ async function refreshDay(force = false) {
 }
 const valueNodes = new Map();
 const rangeNodes = new Map();
+const radiatorReadings = get("radiator-readings");
 for (const [key, label, color] of series) {
   const card = document.createElement("article");
   card.className = "metric-card card";
@@ -500,10 +508,28 @@ for (const [key, label, color] of series) {
   unit.className = "metric-unit";
   unit.textContent = key === "liquid" || key === "cpu" ? "°C" : "об/мин";
   value.append(number, " ", unit);
+  const readingLine = document.createElement("div");
+  readingLine.className = "metric-reading";
+  readingLine.append(value);
+  if (key === "pump" || key === "internal") {
+    const pwm = document.createElement("span"), percent = document.createElement("b");
+    pwm.className = "pwm-reading";
+    percent.id = "pwm-" + key;
+    percent.textContent = "—";
+    pwm.append("PWM ", percent);
+    readingLine.append(pwm);
+  }
   const range = document.createElement("small"); range.className = "range"; rangeNodes.set(key, range);
-  card.append(title, value, range);
-  get("values").append(card);
+  card.append(title, readingLine, range);
+  if (key.startsWith("fan")) radiatorReadings.append(card);
+  else radiatorReadings.before(card);
   valueNodes.set(key, number);
+}
+function showPwm(reading) {
+  for (const key of ["pump", "internal", "radiator"]) {
+    const n = reading?.[key];
+    get("pwm-" + key).textContent = Number.isInteger(n) && n >= 0 && n <= 100 ? n + " %" : "—";
+  }
 }
 function plot(id, legendId, rows, lines, isTemp, day) {
   const canvas = get(id);
@@ -639,7 +665,9 @@ async function refresh() {
     const latest = samples.at(-1);
     const status = get("status");
     const hasReading = latest && series.some(([key]) => finite(latest[key]));
-    const healthy = hasReading && Date.now() / 1000 - latest.time < 20;
+    const fresh = latest && Date.now() / 1000 - latest.time < 20;
+    const healthy = hasReading && fresh;
+    showPwm(fresh ? data.pwm_percent : null);
     status.dataset.state = healthy ? "online" : "pending";
     get("values").classList.toggle("stale", !healthy);
     const statusText = healthy ? "На связи" : hasReading ? "Данные устарели" : "Ожидаем датчики";
@@ -664,6 +692,7 @@ async function refresh() {
     draw();
     previewScene();
   } catch {
+    showPwm(null);
     get("values").classList.add("stale");
     get("lcd-status").textContent = "Нет связи. Отображаются последние полученные данные.";
     get("lcd-device").textContent = "LCD · нет связи";
