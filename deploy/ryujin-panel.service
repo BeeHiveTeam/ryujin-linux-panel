@@ -1,0 +1,13 @@
+[Unit]
+Description=Ryujin II monitoring and ASUS Aura preview panel
+
+[Service]
+WorkingDirectory=%h/ryujin-panel
+ExecStart=/usr/bin/python3 %h/ryujin-panel/panel.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

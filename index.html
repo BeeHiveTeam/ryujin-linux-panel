@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ryujin II · Linux host</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #e9edf0; background: #090c10; accent-color: #62e5ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at top right, #132027, transparent 42%), #090c10; }
+    main { max-width: 1120px; margin: auto; padding: 40px 20px; }
+    header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    h1 { margin: 0 0 6px; font-size: clamp(28px, 6vw, 43px); letter-spacing: -.04em; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    p { margin: 0 0 12px; }
+    .muted, #status { color: #a7b3c6; font-size: 14px; }
+    .values { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; margin: 24px 0 16px; }
+    .card { background: #11171e; border: 1px solid #29343e; border-radius: 4px; padding: 16px; }
+    .metric { display: block; font-size: 21px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+    .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+    canvas { width: 100%; height: 225px; display: block; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin-top: 9px; }
+    .legend span::before { content: ""; display: inline-block; background: var(--color); width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .aura { margin-top: 16px; }
+    .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    button, select, input { font: inherit; }
+    button, select { border: 1px solid #40516c; border-radius: 7px; background: #22314a; color: inherit; padding: 7px 11px; }
+    button:disabled { opacity: .45; }
+    input[type=color] { width: 48px; height: 36px; padding: 2px; }
+    #feedback { margin: 10px 0 0; min-height: 20px; }
+    .error { color: #ffb492 !important; }
+    .nav { margin-top: 24px; display: flex; gap: 16px; border-bottom: 1px solid #29343e; }
+    .nav a { color: #b7c4cf; text-decoration: none; padding: 10px 4px; border-bottom: 2px solid transparent; }
+    .nav a:hover, .nav a:focus-visible { color: #62e5ef; border-color: #62e5ef; }
+    .lcd { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 24px; margin: 16px 0; padding: 22px; }
+    .lcd-preview { aspect-ratio: 4 / 3; display: grid; align-content: center; padding: clamp(12px, 3vw, 22px);
+      border: 4px solid #060809; outline: 1px solid #35434d; background: repeating-linear-gradient(130deg, transparent 0 26px, #172d37 27px 28px), linear-gradient(142deg, #14242c, #070d15 67%, #271324); color: #62e5ef; }
+    .lcd-preview h3 { margin: 0 0 10px; font-size: 14px; letter-spacing: .08em; }
+    .lcd-preview dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
+    .lcd-preview dt { font-size: 12px; color: #a7b3c6; }
+    .lcd-preview dd { margin: 2px 0 0; color: #e8edf4; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .lcd-settings .controls { margin-top: 14px; }
+    #lcd-apply { border-color: #419aa4; background: #17343c; }
+    #lcd-feedback { min-height: 20px; margin: 12px 0 0; }
+    @media (max-width: 670px) { main { padding: 22px 14px; } .lcd { grid-template-columns: minmax(0, 1fr); } }
+    html { scroll-behavior: smooth; }
+    section { scroll-margin-top: 24px; }
+    :focus-visible { outline: 2px solid #62e5ef; outline-offset: 4px; }
+    .eyebrow { color:#62e5ef; font-size:11px; letter-spacing:.18em; text-transform:uppercase; }
+    .badge { display:inline-block; padding:6px 10px; border:1px solid #324752; border-radius:30px; font-size:12px; color:#9fbbc6; }
+    .notice { border-left:3px solid #62e5ef; margin-top:24px; }
+    .card { background:linear-gradient(145deg,#141c24,#0f151b); border-radius:10px; }
+    .metric { font-size:25px; letter-spacing:-.03em; }
+    .range { display:block; font-size:11px; margin-top:10px; color:#8c9ba8; }
+    .stale .metric { opacity:.4; }
+    .nav { margin-bottom:24px; }
+    .nav a { min-height:44px; }
+    button { min-height:40px; cursor:pointer; }
+    button:disabled { cursor:not-allowed; }
+    input[type=text], #lcd-text { background:#090f15; color:#e9edf0; border:1px solid #40516c; border-radius:6px; padding:9px; max-width:100%; }
+    .swatches { display:flex; gap:8px; margin:14px 0; flex-wrap:wrap; }
+    .swatches button { width:32px; height:32px; min-height:32px; border-radius:50%; background:var(--swatch); border:2px solid #6d7b86; }
+    .color-preview { height:5px; border-radius:8px; margin:16px 0; background:#426fff; }
+    .preview-caption { font-size:12px; color:#97a7b7; margin-top:12px; }
+    .devices { display:flex; gap:12px; flex-wrap:wrap; margin:14px 0; }
+    @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+    .lcd-preview { position:relative; overflow:hidden; }
+    .lcd-preview.media-active { padding:0; background:#000; }
+    .lcd-preview.media-active h3 { display:none; }
+    #media-screen { width:100%; height:100%; position:absolute; inset:0; object-fit:contain; }
+    #media-editor { border-top:1px solid #29343e; margin-top:16px; padding-top:16px; }
+    #slide-list { list-style:none; padding:0; margin:12px 0; max-height:280px; overflow:auto; }
+    .slide-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; border:1px solid #29343e; padding:8px; margin:6px 0; border-radius:6px; }
+    .slide-row.current { border-color:#62e5ef; }
+    .slide-row img { width:48px; height:36px; object-fit:contain; background:black; }
+    .slide-name { flex:1; min-width:100px; overflow-wrap:anywhere; font-size:12px; }
+    .slide-row input { width:64px; color:inherit; background:#10171f; border:1px solid #40516c; padding:6px; }
+    #media-feedback { margin-top:10px; white-space:pre-line; }
+  </style>
+</head>
+<body>
+<main>
+  <header><div><p class="eyebrow">Hardware studio · Ubuntu</p><h1>ROG Ryujin II</h1><p class="muted">Linux host · Датчики охлаждения</p></div><span id="status" class="badge" role="status">Соединение…</span></header>
+  <p class="card muted notice">Мониторинг активен · Управление оборудованием отложено. Здесь можно настроить предпросмотр; изменения на устройства не отправляются.</p>
+  <div class="devices"><span class="badge" id="lcd-device">LCD · проверка…</span><span class="badge" id="aura-device">Aura · проверка…</span><span class="badge">Охлаждение · только чтение</span></div>
+<nav class="nav" aria-label="Разделы"><a href="#lcd">Экран</a><a href="#values">Мониторинг</a><a href="#aura">Aura</a></nav>
+  <section class="card lcd" id="lcd">
+    <div><div class="lcd-preview" aria-label="Предпросмотр показаний">
+      <h3>RYUJIN II · ДАТЧИКИ</h3>
+      <img id="media-screen" alt="Локальный предпросмотр выбранного слайда" hidden><div id="scene-preview" hidden style="min-height:120px;white-space:pre-wrap;overflow-wrap:anywhere"></div><dl id="sensor-preview"><div><dt>CPU</dt><dd id="lcd-cpu">—</dd></div><div><dt>Жидкость</dt><dd id="lcd-liquid">—</dd></div>
+      <div><dt>Помпа</dt><dd id="lcd-pump">—</dd></div><div><dt>Радиатор 1</dt><dd id="lcd-fan1">—</dd></div></dl>
+    </div>
+    <p class="preview-caption">Макет 4:3 · не снимок физического LCD</p></div>
+    <div class="lcd-settings">
+      <p class="eyebrow">01 / Display studio</p><h2>Предпросмотр LCD</h2>
+      <p class="muted" id="lcd-status">Проверка USB-контроллера…</p>
+      <p class="muted">Выбери режим и текст. Черновик сохраняется только в этом браузере.</p>
+      <div class="controls">
+        <label for="animation">Режим</label>
+        <select id="animation"><option value="off">Экран выключен</option><option value="monitor" selected>Живые датчики</option><option value="clock">Часы браузера · макет</option><option value="text">Свой текст</option><option value="media">Картинки / GIF / слайд-шоу</option><option value="0">Анимация 1</option><option value="1">Анимация 2</option><option value="2">Анимация 3</option></select>
+        <input id="lcd-text" aria-label="Текст LCD" maxlength="96" placeholder="Текст LCD (латиница)" value="RYUJIN II" hidden><button id="lcd-apply" disabled>Применить к LCD</button><button id="lcd-off" disabled>Выключить LCD</button>
+      </div>
+      <div id="media-editor" hidden>
+        <label for="media-files">Добавить изображения</label>
+        <input id="media-files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+        <p class="preview-caption">PNG, JPG, WebP, GIF · до 10 файлов, 10 МБ каждый и 30 МБ всего. Автосохранение в этом браузере. Используй тот же адрес панели; очистка данных сайта удалит сохранённые файлы.</p>
+        <div class="controls">
+          <label>Размещение <select id="media-fit"><option value="contain">Целиком</option><option value="cover">Заполнить экран</option></select></label>
+          <label><input id="media-loop" type="checkbox" checked> По кругу</label>
+          <button id="media-play" disabled>Запустить</button><button id="media-stop" disabled>Остановить</button>
+          <button id="media-clear" disabled>Убрать все</button>
+        </div>
+        <p class="preview-caption">Длительность каждого слайда — в секундах. Остановка фиксирует слайд; GIF продолжает собственную анимацию.</p>
+        <p id="media-storage" class="muted" role="status">Восстановление библиотеки…</p><p class="preview-caption"><a href="https://rog.asus.com/wallpapers/" target="_blank" rel="noopener noreferrer">Официальные обои ROG ↗</a> · Оригинальный набор заводских GIF пока не найден.</p><ol id="slide-list" aria-label="Порядок слайдов"></ol>
+        <p id="media-feedback" class="muted" role="status">Выбери файлы для предпросмотра.</p>
+      </div>
+      <div class="controls"><button id="save-draft">Сохранить черновик</button><button id="reset-draft">Сбросить макет</button></div><p id="lcd-feedback" class="muted" role="status"></p>
+    </div>
+  </section>
+  <section class="values" id="values" aria-label="Текущие показания"></section>
+  <div class="toolbar"><div><span class="muted" id="history-summary">Замер каждые 5 секунд</span> <button id="export-csv" disabled>Скачать CSV</button></div><label>Период <select id="period"><option value="300">5 минут</option><option value="1800" selected>30 минут</option></select></label></div>
+  <div class="plots">
+    <section class="card"><h2>Температура · °C</h2><canvas id="temperatures" role="img" aria-label="График температуры жидкости и CPU"></canvas><div class="legend" id="temp-legend"></div></section>
+    <section class="card"><h2>Обороты · об/мин</h2><canvas id="speeds" role="img" aria-label="График оборотов помпы и вентиляторов"></canvas><div class="legend" id="rpm-legend"></div></section>
+  </div>
+  <section class="card aura" id="aura">
+    <p class="eyebrow">02 / Lighting studio</p><h2>Предпросмотр Aura</h2>
+    <p class="muted" id="aura-status">Проверка контроллера USB…</p>
+    <div class="controls"><label for="color">Цвет макета</label><input id="color" type="color" value="#426fff"><button id="apply" disabled>Применить</button><button id="off" disabled>Выключить всю Aura</button></div>
+    <div id="color-preview" class="color-preview"></div><div class="swatches" id="swatches" aria-label="Цветовые пресеты"></div><p class="muted" id="color-label"></p><p class="muted">Выключение: плата и её RGB/ARGB-разъёмы. Память и отдельные USB-устройства пока не управляются.</p><p id="feedback" class="muted" role="status"></p>
+  </section>
+</main>
+<script>
+const series = [
+  ["liquid", "Жидкость", "#52c5fa"], ["cpu", "CPU", "#ffbd69"],
+  ["pump", "Помпа", "#8f9aff"], ["internal", "Встроенный", "#61dfb4"],
+  ["fan1", "Радиатор 1", "#66bbff"], ["fan2", "Радиатор 2", "#ffb36a"],
+  ["fan3", "Радиатор 3", "#fc8dbb"], ["fan4", "Разъём 4", "#a9b4c5"],
+];
+const get = id => document.getElementById(id);
+const formatTime = time => new Date(time * 1000).toLocaleTimeString("ru-RU");
+const finite = Number.isFinite;
+let samples = [];
+let available = false;
+let applying = false;
+let lcdAvailable = false;
+let lcdApplying = false;
+const valueNodes = new Map();
+const rangeNodes = new Map();
+let connected = false;
+for (const [key, label] of series) {
+  const card = document.createElement("div");
+  card.className = "card";
+  const title = document.createElement("span");
+  title.className = "muted";
+  title.textContent = label;
+  const value = document.createElement("strong");
+  value.className = "metric";
+  value.textContent = "—";
+  const range = document.createElement("small"); range.className = "range"; rangeNodes.set(key, range);
+  card.append(title, value, range);
+  get("values").append(card);
+  valueNodes.set(key, value);
+}
+function plot(id, legendId, rows, lines, seconds, isTemp) {
+  const canvas = get(id);
+  const box = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  const width = box.width, height = box.height;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  const legend = get(legendId);
+  legend.replaceChildren();
+  for (const [, label, color] of lines) {
+    const item = document.createElement("span");
+    item.textContent = label;
+    item.style.setProperty("--color", color);
+    legend.append(item);
+  }
+  ctx.font = "11px system-ui";
+  ctx.fillStyle = "#a7b3c6";
+  const numbers = rows.flatMap(row => lines.map(([key]) => row[key])).filter(finite);
+  if (!numbers.length) { ctx.fillText("Нет данных", 12, 22); return; }
+  const top = 14, left = 43, right = width - 14, bottom = height - 23;
+  const newest = rows.at(-1).time, oldest = newest - seconds;
+  const step = isTemp ? 5 : 250;
+  const min = Math.floor(Math.min(...numbers) / step) * step;
+  const max = Math.max(min + step, Math.ceil(Math.max(...numbers) / step) * step);
+  const x = time => left + (time - oldest) * (right - left) / seconds;
+  const y = value => bottom - (value - min) * (bottom - top) / (max - min);
+  ctx.textAlign = "right";
+  for (let i = 0; i <= 4; i++) {
+    const value = min + (max - min) * i / 4;
+    const rowY = y(value);
+    ctx.strokeStyle = "#303b4d";
+    ctx.beginPath(); ctx.moveTo(left, rowY); ctx.lineTo(right, rowY); ctx.stroke();
+    ctx.fillText(Math.round(value), left - 7, rowY + 4);
+  }
+  ctx.textAlign = "left";
+  ctx.fillText(formatTime(oldest).slice(0, 5), left, height - 4);
+  ctx.textAlign = "right";
+  ctx.fillText(formatTime(newest).slice(0, 5), right, height - 4);
+  for (const [key, , color] of lines) {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    let previous = null;
+    for (const row of rows) {
+      if (!finite(row[key])) { previous = null; continue; }
+      if (previous !== null && row.time - previous < 15) ctx.lineTo(x(row.time), y(row[key]));
+      else ctx.moveTo(x(row.time), y(row[key]));
+      previous = row.time;
+    }
+    ctx.stroke();
+    const latest = rows.at(-1);
+    if (finite(latest[key])) {
+      ctx.beginPath(); ctx.arc(x(latest.time), y(latest[key]), 3, 0, 2 * Math.PI); ctx.fill();
+    }
+  }
+}
+function draw() {
+  const latest = samples.at(-1);
+  const seconds = Number(get("period").value);
+  const rows = latest ? samples.filter(row => row.time >= latest.time - seconds) : [];
+  for (const [key, value] of valueNodes) {
+    const number = latest?.[key];
+    const temp = key === "liquid" || key === "cpu";
+    value.textContent = finite(number) ? (temp ? number.toFixed(1) + " °C" : Math.round(number) + " об/мин") : "—";
+    const values = rows.map(row => row[key]).filter(finite);
+    rangeNodes.get(key).textContent = values.length ? "Мин " + Math.min(...values).toFixed(temp ? 1 : 0) + " / Макс " + Math.max(...values).toFixed(temp ? 1 : 0) : "Нет данных за период";
+    const preview = get("lcd-" + key);
+    if (preview) preview.textContent = value.textContent;
+  }
+  get("export-csv").disabled = !rows.length;
+  get("history-summary").textContent = rows.length + " замеров · последние " + Math.round(seconds / 60) + " мин · время браузера";
+  plot("temperatures", "temp-legend", rows, series.slice(0, 2), seconds, true);
+  plot("speeds", "rpm-legend", rows, series.slice(2), seconds, false);
+}
+function updateButtons() {
+  // This UI release intentionally has no hardware mutation handlers.
+  for (const id of ["apply", "off", "lcd-apply", "lcd-off"]) get(id).disabled = true;
+}
+async function refresh() {
+  try {
+    const response = await fetch("/api/status", {signal: AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    samples = data.samples;
+    connected = true;
+    get("lcd-device").textContent = data.lcd.detected ? "LCD · обнаружен" : "LCD · не найден";
+    get("aura-device").textContent = data.aura.detected ? "Aura · обнаружена" : "Aura · не найдена";
+    const latest = samples.at(-1);
+    const status = get("status");
+    const healthy = latest && finite(latest.liquid) && finite(latest.pump) && Date.now() / 1000 - latest.time < 20;
+    status.classList.toggle("error", !healthy);
+    get("values").classList.toggle("stale", !healthy);
+    status.textContent = healthy ? "Обновлено в " + formatTime(latest.time) : "Датчики Ryujin недоступны";
+    available = data.aura.writable;
+    get("aura-status").textContent = available ? "Контроллер Aura готов · 0b05:18f3" : data.aura.write_block_reason || (data.aura.detected ? "Контроллер найден. Для смены цвета требуется правило доступа udev." : "Контроллер Aura не найден.");
+    lcdAvailable = data.lcd.writable;
+    const lcdStatus = get("lcd-status");
+    lcdStatus.classList.toggle("error", Boolean(data.lcd.error));
+    if (data.lcd.write_block_reason) lcdStatus.textContent = data.lcd.write_block_reason;
+    else if (data.lcd.error) lcdStatus.textContent = data.lcd.error;
+    else if (!lcdAvailable) lcdStatus.textContent = data.lcd.detected ?
+      "Экран найден. Для управления требуется правило доступа udev." : "Экран Ryujin II не найден.";
+    else if (data.lcd.mode === "off") lcdStatus.textContent = "Контроллер подтвердил команду выключения LCD";
+    else if (data.lcd.mode === "monitor") lcdStatus.textContent = "На LCD передаются показания датчиков";
+    else if (data.lcd.mode === "clock") lcdStatus.textContent = "Режим часов сервера · обновление каждые 5 секунд";
+    else if (data.lcd.mode === "text") lcdStatus.textContent = "На контроллер отправлен текст";
+    else if (Number.isInteger(data.lcd.mode)) lcdStatus.textContent = "На LCD выбрана анимация " + (data.lcd.mode + 1);
+    else lcdStatus.textContent = "Контроллер Ryujin II готов · 0b05:1988";
+    draw();
+    previewScene();
+  } catch {
+    connected = false;
+    get("values").classList.add("stale");
+    get("lcd-status").textContent = get("aura-status").textContent = "Нет связи. Отображаются последние полученные данные.";
+    get("lcd-device").textContent = "LCD · нет связи";
+    get("aura-device").textContent = "Aura · нет связи";
+    available = false;
+    lcdAvailable = false;
+    get("status").textContent = "Связь с панелью прервана";
+    get("status").classList.add("error");
+  }
+  updateButtons();
+  setTimeout(refresh, 5000);
+}
+
+// Local-only media: no upload endpoint, no fetch, no hardware calls.
+let slides = [], currentSlide = 0, slideTimer = null, mediaGeneration = 0, importing = false;
+// Persist Blobs in IndexedDB, not expiring object URLs or localStorage.
+let mediaDBPromise, saveQueue = Promise.resolve();
+function mediaDB() {
+  if (!mediaDBPromise) mediaDBPromise = new Promise((resolve,reject) => {
+    const request = indexedDB.open("ryujin-media-v1",1);
+    request.onupgradeneeded = () => request.result.createObjectStore("library");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("Хранилище заблокировано другой вкладкой"));
+  });
+  return mediaDBPromise;
+}
+function saveMedia() {
+  const snapshot = {slides:slides.map(({blob,name,seconds}) => ({blob,name,seconds})),
+    fit:get("media-fit").value, loop:get("media-loop").checked, current:currentSlide};
+  get("media-storage").textContent = "Сохранение файлов и настроек…";
+  saveQueue = saveQueue.catch(() => {}).then(async () => {
+    const db = await mediaDB();
+    await new Promise((resolve,reject) => {
+      const tx = db.transaction("library","readwrite");
+      tx.objectStore("library").put(snapshot,"current");
+      tx.oncomplete = resolve;
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error("Ошибка записи"));
+    });
+    get("media-storage").textContent = "Сохранено в этом браузере · " + snapshot.slides.length + " слайдов";
+  }).catch(error => { get("media-storage").textContent = "Не сохранено: " + error.message + ". Не закрывай страницу."; });
+}
+async function restoreMedia() {
+  importing = true; get("media-files").disabled = true;
+  try {
+    const db = await mediaDB();
+    const state = await new Promise((resolve,reject) => {
+      const request = db.transaction("library").objectStore("library").get("current");
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    });
+    if (state) {
+      if (!Array.isArray(state.slides) || state.slides.length > 10) throw new Error("Некорректная библиотека");
+      let total = 0;
+      for (const item of state.slides) {
+        if (!(item.blob instanceof Blob) || typeof item.name !== "string") throw new Error("Повреждённый файл");
+        total += item.blob.size; if (total > 30*1024*1024) throw new Error("Превышен размер библиотеки");
+        const slide = await loadLocalImage(new File([item.blob],item.name,{type:item.blob.type}));
+        slide.seconds = Math.min(300,Math.max(1,Math.round(Number(item.seconds)||5))); slides.push(slide);
+      }
+      get("media-fit").value = state.fit === "cover" ? "cover" : "contain";
+      get("media-loop").checked = state.loop !== false;
+      currentSlide = Number.isInteger(state.current) ? Math.max(0,Math.min(state.current,slides.length-1)) : 0;
+      if (slides.length) get("animation").value = "media";
+    }
+    get("media-storage").textContent = "Библиотека готова · " + slides.length + " слайдов";
+    get("media-feedback").textContent = "Слайд-шоу восстановлено в остановленном состоянии.";
+  } catch(error) {
+    slides.forEach(s => URL.revokeObjectURL(s.url)); slides = [];
+    get("media-storage").textContent = "Не удалось восстановить: " + error.message + ". Сохранённая копия не перезаписана.";
+  } finally { importing = false; get("media-files").disabled = false; renderSlides(); previewScene(); }
+}
+function stopSlideshow() {
+  if (slideTimer !== null) clearTimeout(slideTimer);
+  slideTimer = null;
+  get("media-play").disabled = !slides.length || importing;
+  get("media-stop").disabled = true;
+}
+function showSlide() {
+  const screen = get("media-screen");
+  if (!slides.length) { screen.removeAttribute("src"); return; }
+  currentSlide = Math.min(currentSlide, slides.length - 1);
+  if (screen.getAttribute("src") !== slides[currentSlide].url) screen.src = slides[currentSlide].url;
+  screen.style.objectFit = get("media-fit").value;
+  [...get("slide-list").children].forEach((row, i) => row.classList.toggle("current", i === currentSlide));
+}
+function scheduleSlide() {
+  get("media-play").disabled = true;
+  get("media-stop").disabled = false;
+  slideTimer = setTimeout(() => {
+    slideTimer = null;
+    if (currentSlide + 1 >= slides.length && !get("media-loop").checked) { stopSlideshow(); return; }
+    currentSlide = (currentSlide + 1) % slides.length;
+    showSlide(); scheduleSlide();
+  }, slides[currentSlide].seconds * 1000);
+}
+function renderSlides() {
+  const list = get("slide-list"); list.replaceChildren();
+  slides.forEach((slide, index) => {
+    const row = document.createElement("li"); row.className = "slide-row";
+    const thumb = document.createElement("img"); thumb.src = slide.url; thumb.alt = "";
+    const name = document.createElement("span"); name.className = "slide-name"; name.textContent = slide.name;
+    const duration = document.createElement("input"); duration.type = "number"; duration.min = "1"; duration.max = "300"; duration.value = slide.seconds;
+    duration.setAttribute("aria-label", "Секунд для " + slide.name);
+    duration.oninput = () => { if (!duration.validity.valid || duration.value === "") return; stopSlideshow(); slide.seconds = Math.min(300, Math.max(1, Math.round(Number(duration.value)))); saveMedia(); };
+    duration.onchange = () => { duration.value = slide.seconds; };
+    row.append(thumb, name, duration);
+    for (const [title, label, run, disabled] of [
+      ["Показать", "Показать " + slide.name, () => { currentSlide = index; }, false],
+      ["↑", "Выше " + slide.name, () => { [slides[index-1],slides[index]] = [slides[index],slides[index-1]]; currentSlide = index-1; }, index === 0],
+      ["↓", "Ниже " + slide.name, () => { [slides[index+1],slides[index]] = [slides[index],slides[index+1]]; currentSlide = index+1; }, index === slides.length-1],
+      ["×", "Убрать " + slide.name, () => { URL.revokeObjectURL(slide.url); slides.splice(index,1); currentSlide = Math.min(index, Math.max(0,slides.length-1)); }, false]
+    ]) {
+      const button = document.createElement("button"); button.textContent = title; button.setAttribute("aria-label",label); button.disabled = disabled || importing;
+      button.onclick = () => { stopSlideshow(); run(); renderSlides(); previewScene(); saveMedia(); }; row.append(button);
+    }
+    list.append(row);
+  });
+  get("media-clear").disabled = !slides.length && !importing;
+  get("media-play").disabled = !slides.length || importing || slideTimer !== null;
+  showSlide();
+}
+async function loadLocalImage(file) {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error("неподдерживаемый формат");
+  if (file.size > 10 * 1024 * 1024) throw new Error("файл больше 10 МБ");
+  const url = URL.createObjectURL(file);
+  const picture = new Image();
+  try {
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => { picture.src = ""; reject(new Error("истекло время чтения")); }, 8000);
+      picture.onload = () => { clearTimeout(timeout); resolve(); };
+      picture.onerror = () => { clearTimeout(timeout); reject(new Error("изображение не читается")); };
+      picture.src = url;
+    });
+    if (picture.naturalWidth * picture.naturalHeight > 16000000) throw new Error("размер изображения больше 16 мегапикселей");
+    return {url, blob:file, name:file.name, bytes:file.size, seconds:5};
+  } catch (error) { URL.revokeObjectURL(url); throw error; }
+}
+get("media-files").onchange = async event => {
+  stopSlideshow(); importing = true;
+  const generation = ++mediaGeneration, files = [...event.target.files], messages = [];
+  event.target.disabled = true; renderSlides();
+  get("media-feedback").textContent = "Чтение локальных файлов…";
+  for (const file of files) {
+    if (generation !== mediaGeneration) break;
+    try {
+      if (slides.length >= 10) throw new Error("максимум 10 слайдов");
+      if (slides.reduce((n,s) => n+s.bytes,0) + file.size > 30*1024*1024) throw new Error("общий лимит 30 МБ");
+      const slide = await loadLocalImage(file);
+      if (generation !== mediaGeneration) { URL.revokeObjectURL(slide.url); break; }
+      slides.push(slide);
+    } catch (error) { messages.push(file.name + ": " + error.message); }
+  }
+  importing = false; event.target.disabled = false; event.target.value = "";
+  if (generation !== mediaGeneration) return;
+  renderSlides(); previewScene(); saveMedia();
+  get("media-feedback").textContent = "Слайдов: " + slides.length + ". Файлы остаются в браузере." + (messages.length ? "\n" + messages.join("\n") : "");
+};
+get("media-play").onclick = () => { if (!slides.length) return; stopSlideshow(); showSlide(); scheduleSlide(); };
+get("media-stop").onclick = stopSlideshow;
+get("media-fit").onchange = () => { showSlide(); saveMedia(); };
+get("media-loop").onchange = saveMedia;
+get("media-clear").onclick = () => {
+  ++mediaGeneration; stopSlideshow(); slides.forEach(s => URL.revokeObjectURL(s.url)); slides = []; currentSlide = 0;
+  renderSlides(); previewScene(); get("media-feedback").textContent = "Список очищен. Исходные файлы не удалены."; saveMedia();
+};
+window.addEventListener("pagehide", () => stopSlideshow());
+function previewScene() {
+  const mode = get("animation").value;
+  const box = get("scene-preview");
+  const media = mode === "media";
+  get("media-editor").hidden = !media;
+  document.querySelector(".lcd-preview").classList.toggle("media-active", media && slides.length > 0);
+  get("media-screen").hidden = !media || !slides.length;
+  if (!media) stopSlideshow();
+  const sensor = mode === "monitor";
+  get("sensor-preview").style.display = sensor ? "grid" : "none";
+  box.hidden = sensor || (media && slides.length > 0);
+  get("lcd-text").hidden = mode !== "text";
+  box.textContent = media ? "Выбери изображения ниже" : mode === "off" ? "LCD выключен · предпросмотр" :
+    mode === "text" ? get("lcd-text").value : mode === "clock" ?
+    new Date().toLocaleTimeString("ru-RU") + "\nЧасы браузера · макет" : "Анимация " + (Number(mode) + 1) + "\nВизуальный образец пока недоступен";
+  document.querySelector(".lcd-preview h3").textContent = "RYUJIN II · ПРЕДПРОСМОТР";
+}
+get("animation").onchange = previewScene;
+get("lcd-text").oninput = previewScene;
+function colorPreview() {
+  get("color-preview").style.background = get("color").value;
+  get("color-label").textContent = get("color").value.toUpperCase() + " · только предпросмотр";
+}
+get("color").oninput = colorPreview;
+for (const color of ["#426fff", "#62e5ef", "#ef496b", "#ffbd69", "#ffffff", "#000000"]) {
+  const button = document.createElement("button");
+  button.style.setProperty("--swatch", color);
+  button.setAttribute("aria-label", "Предпросмотр цвета " + color);
+  button.onclick = () => { get("color").value = color; colorPreview(); };
+  get("swatches").append(button);
+}
+const draftKey = "ryujin-ui-draft-v1";
+get("save-draft").onclick = () => {
+  try {
+    localStorage.setItem(draftKey, JSON.stringify({mode:get("animation").value, text:get("lcd-text").value, color:get("color").value}));
+    get("lcd-feedback").textContent = "Режим, текст и цвет сохранены. Статус сохранения файлов указан в библиотеке.";
+  } catch { get("lcd-feedback").textContent = "Браузер не разрешил сохранить черновик."; }
+};
+get("reset-draft").onclick = () => {
+  get("animation").value = "monitor"; get("lcd-text").value = "RYUJIN II"; get("color").value = "#426fff";
+  try { localStorage.removeItem(draftKey); } catch {}
+  previewScene(); colorPreview(); get("lcd-feedback").textContent = "Макет сброшен.";
+};
+try {
+  const draft = JSON.parse(localStorage.getItem(draftKey));
+  if (draft && [...get("animation").options].some(o => o.value === draft.mode)) get("animation").value = draft.mode;
+  if (typeof draft?.text === "string") get("lcd-text").value = draft.text.slice(0,96);
+  if (/^#[0-9a-f]{6}$/i.test(draft?.color)) get("color").value = draft.color;
+} catch {}
+get("export-csv").onclick = () => {
+  const latest = samples.at(-1); if (!latest) return;
+  const rows = samples.filter(row => row.time >= latest.time - Number(get("period").value));
+  const csv = ["time_utc," + series.map(([key]) => key).join(","), ...rows.map(row =>
+    new Date(row.time * 1000).toISOString() + "," + series.map(([key]) => finite(row[key]) ? row[key] : "").join(","))].join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+  const link = document.createElement("a"); link.href = url; link.download = "ryujin-telemetry.csv";
+  link.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
+};
+previewScene(); colorPreview();
+restoreMedia();
+setInterval(() => { if (get("animation").value === "clock") previewScene(); }, 1000);
+get("period").onchange = draw;
+window.addEventListener("resize", draw);
+refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+"""Safety regression tests. Never require or open physical USB devices."""
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import hardware
+import panel
+from validation import parse_request
+
+
+class SafetyTests(unittest.TestCase):
+    def test_write_block_before_open(self):
+        with patch.object(hardware.os, 'open') as opened:
+            with self.assertRaises(hardware.HardwareWritesDisabled):
+                hardware.open_hid(hardware.LCD_ID)
+            opened.assert_not_called()
+
+    def test_write_block_even_with_existing_fd(self):
+        with patch.object(hardware.os, 'write') as write:
+            for opcode in (0x1a, 0x21, 0x51, 0x5c, 0x35, 0x40):
+                with self.assertRaises(hardware.HardwareWritesDisabled):
+                    hardware.send_report(123, bytes((0xec, opcode)))
+            write.assert_not_called()
+
+    def test_invalid_modes_never_open_usb(self):
+        with patch.object(panel, 'open_hid') as opened:
+            for mode in (True, False, -1, 3, [], {}, None, 'reboot'):
+                with self.assertRaises(ValueError):
+                    panel.set_lcd(mode)
+            opened.assert_not_called()
+
+    def test_strict_request_schema(self):
+        for data in ({'animation': True}, {'mode': []}, {'mode': {}},
+                     {'mode': 'clock', 'animation': 0}, {'mode': 'text'},
+                     {'mode': 'text', 'text': '\x00'}, {'mode': 'text', 'text': 'x'*97},
+                     {'mode': 'off', 'extra': 1}, {'mode': 1}):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                parse_request('/api/lcd', data)
+        self.assertEqual(parse_request('/api/aura', {'mode': 'off'}), 'off')
+        with self.assertRaises(ValueError):
+            parse_request('/api/aura', {'color': 'off'})
+
+    def test_failure_stops_mode_and_preserves_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / 'lcd-profile.json'
+            profile.write_text('{"mode":"off"}')
+            with patch.object(panel, 'PROFILE', profile), patch.object(panel, 'open_hid', side_effect=OSError('denied')):
+                panel.LCD_STATE['mode'] = 'clock'
+                with self.assertRaises(OSError):
+                    panel.set_lcd('text', 'new text')
+                self.assertIsNone(panel.LCD_STATE['mode'])
+                self.assertEqual(profile.read_text(), '{"mode":"off"}')
+
+    def test_no_profile_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / 'lcd-profile.json'
+            profile.write_text('{broken')
+            with patch.object(panel, 'PROFILE', profile), patch.object(panel, 'open_hid') as opened, patch.object(panel.time, 'sleep', side_effect=InterruptedError):
+                with self.assertRaises(InterruptedError):
+                    panel.update_lcd()
+                opened.assert_not_called()
+
+    def test_partial_transaction_clears_active_mode(self):
+        with patch.object(panel, 'open_hid', return_value=42), patch.object(panel.os, 'close'), patch.object(panel, 'hid_command', side_effect=[b'ack', OSError('timeout')]):
+            with self.assertRaises(OSError):
+                panel.set_lcd('clock')
+            self.assertIsNone(panel.LCD_STATE['mode'])
+
+
+class HTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = panel.BoundedHTTPServer(('127.0.0.1', 0), panel.Handler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join()
+
+    def request(self, body, origin='http://127.0.0.1:18765'):
+        connection = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=3)
+        connection.request('POST', '/api/lcd', json.dumps(body),
+                           {'Host': '127.0.0.1:18765', 'Origin': origin, 'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        status = response.status
+        response.read()
+        connection.close()
+        return status
+
+    def test_valid_action_is_blocked(self):
+        with patch.object(hardware.os, 'open') as opened:
+            self.assertEqual(self.request({'mode': 'off'}), 503)
+            opened.assert_not_called()
+
+    def test_foreign_origin_rejected(self):
+        self.assertEqual(self.request({'mode': 'off'}, 'https://example.com'), 403)
+
+    def test_bad_payload_rejected(self):
+        self.assertEqual(self.request({'mode': []}), 400)
+
+
+if __name__ == '__main__':
+    unittest.main()
