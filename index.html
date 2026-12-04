@@ -3,178 +3,208 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ryujin Panel · Оборудование Linux</title>
-  <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #e9edf0; background: #090c10; accent-color: #62e5ef; }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: radial-gradient(ellipse at top right, #132027, transparent 42%), #090c10; }
-    main { max-width: 1120px; margin: auto; padding: 40px 20px; }
-    header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-    h1 { margin: 0 0 6px; font-size: clamp(28px, 6vw, 43px); letter-spacing: -.04em; }
-    h2 { margin: 0 0 12px; font-size: 18px; }
-    p { margin: 0 0 12px; }
-    .muted, #status { color: #a7b3c6; font-size: 14px; }
-    .values { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; margin: 24px 0 16px; }
-    .card { background: #11171e; border: 1px solid #29343e; border-radius: 4px; padding: 16px; }
-    .metric { display: block; font-size: 21px; font-variant-numeric: tabular-nums; margin-top: 6px; }
-    .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
-    canvas { width: 100%; height: 225px; display: block; }
-    .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin-top: 9px; }
-    .legend span::before { content: ""; display: inline-block; background: var(--color); width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
-    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
-    .aura { margin-top: 16px; }
-    .rgb-inventory { border-bottom: 1px solid #29343e; margin-bottom: 16px; padding-bottom: 12px; }
-    #rgb-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
-    #rgb-list h4 { margin: 0 0 6px; }
-    #rgb-list ul { margin: 0; padding-inline-start: 20px; }
-    #rgb-actions { border:0; padding:0; margin:12px 0 0; min-width:0; }
-    #rgb-list ul { list-style:none; padding:0; }
-    #rgb-list li { padding:9px 0; border-top:1px solid #29343e; }
-    #rgb-list .controls { margin-top:7px; }
-    #rgb-list input[type=color] { cursor:pointer; }
-    #rgb-feedback { margin:8px 0 0; }
-    .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    button, select, input { font: inherit; }
-    button, select { border: 1px solid #40516c; border-radius: 7px; background: #22314a; color: inherit; padding: 7px 11px; }
-    button:disabled { opacity: .45; }
-    input[type=color] { width: 48px; height: 36px; padding: 2px; }
-    #feedback { margin: 10px 0 0; min-height: 20px; }
-    .error { color: #ffb492 !important; }
-    .nav { margin-top: 24px; display: flex; gap: 16px; border-bottom: 1px solid #29343e; }
-    .nav a { color: #b7c4cf; text-decoration: none; padding: 10px 4px; border-bottom: 2px solid transparent; }
-    .nav a:hover, .nav a:focus-visible { color: #62e5ef; border-color: #62e5ef; }
-    .lcd { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 24px; margin: 16px 0; padding: 22px; }
-    .lcd-preview { aspect-ratio: 4 / 3; display: grid; align-content: center; padding: clamp(12px, 3vw, 22px);
-      border: 4px solid #060809; outline: 1px solid #35434d; background: repeating-linear-gradient(130deg, transparent 0 26px, #172d37 27px 28px), linear-gradient(142deg, #14242c, #070d15 67%, #271324); color: #62e5ef; }
-    .lcd-preview h3 { margin: 0 0 10px; font-size: 14px; letter-spacing: .08em; }
-    .lcd-preview dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
-    .lcd-preview dt { font-size: 12px; color: #a7b3c6; }
-    .lcd-preview dd { margin: 2px 0 0; color: #e8edf4; font-weight: 650; font-variant-numeric: tabular-nums; }
-    .lcd-settings .controls { margin-top: 14px; }
-    #lcd-apply { border-color: #419aa4; background: #17343c; }
-    #lcd-feedback { min-height: 20px; margin: 12px 0 0; }
-    @media (max-width: 670px) { main { padding: 22px 14px; } .lcd { grid-template-columns: minmax(0, 1fr); } }
-    html { scroll-behavior: smooth; }
-    section { scroll-margin-top: 24px; }
-    :focus-visible { outline: 2px solid #62e5ef; outline-offset: 4px; }
-    .eyebrow { color:#62e5ef; font-size:11px; letter-spacing:.18em; text-transform:uppercase; }
-    .badge { display:inline-block; padding:6px 10px; border:1px solid #324752; border-radius:30px; font-size:12px; color:#9fbbc6; }
-    .notice { border-left:3px solid #62e5ef; margin-top:24px; }
-    .card { background:linear-gradient(145deg,#141c24,#0f151b); border-radius:10px; }
-    .metric { font-size:25px; letter-spacing:-.03em; }
-    .range { display:block; font-size:11px; margin-top:10px; color:#8c9ba8; }
-    .stale .metric { opacity:.4; }
-    .nav { margin-bottom:24px; }
-    .nav a { min-height:44px; }
-    button { min-height:40px; cursor:pointer; }
-    button:disabled { cursor:not-allowed; }
-    input[type=text], #lcd-text { background:#090f15; color:#e9edf0; border:1px solid #40516c; border-radius:6px; padding:9px; max-width:100%; }
-    .swatches { display:flex; gap:8px; margin:14px 0; flex-wrap:wrap; }
-    .swatches button { width:32px; height:32px; min-height:32px; border-radius:50%; background:var(--swatch); border:2px solid #6d7b86; }
-    .color-preview { height:5px; border-radius:8px; margin:16px 0; background:#426fff; }
-    .preview-caption { font-size:12px; color:#97a7b7; margin-top:12px; }
-    .devices { display:flex; gap:12px; flex-wrap:wrap; margin:14px 0; }
-    #hardware { margin-top:16px; }
-    #hardware-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
-    #hardware-list article { min-width:0; border-top:1px solid #29343e; padding-top:10px; overflow-wrap:anywhere; }
-    #hardware-list h3 { margin:0 0 6px; font-size:15px; }
-    #hardware-list ul { margin:6px 0; padding-inline-start:20px; font-variant-numeric:tabular-nums; }
-    .nav { flex-wrap:wrap; }
-    @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
-    .lcd-preview { position:relative; overflow:hidden; }
-    .lcd-preview.media-active { padding:0; background:#000; }
-    .lcd-preview.media-active h3 { display:none; }
-    #media-screen { width:100%; height:100%; position:absolute; inset:0; object-fit:contain; }
-    #media-editor { border-top:1px solid #29343e; margin-top:16px; padding-top:16px; }
-    #slide-list { list-style:none; padding:0; margin:12px 0; max-height:280px; overflow:auto; }
-    .slide-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; border:1px solid #29343e; padding:8px; margin:6px 0; border-radius:6px; }
-    .slide-row.current { border-color:#62e5ef; }
-    .slide-row img { width:48px; height:36px; object-fit:contain; background:black; }
-    .slide-name { flex:1; min-width:100px; overflow-wrap:anywhere; font-size:12px; }
-    .slide-row input { width:64px; color:inherit; background:#10171f; border:1px solid #40516c; padding:6px; }
-    #media-feedback { margin-top:10px; white-space:pre-line; }
-  </style>
+  <meta name="color-scheme" content="dark">
+  <title>Обзор · Ryujin Panel</title>
+  <link rel="stylesheet" href="/panel.css">
 </head>
 <body>
-<main>
-  <header><div><p class="eyebrow">Linux</p><h1>Ryujin Panel</h1></div><span id="status" class="badge" role="status">Соединение…</span></header>
-  <div class="devices"><span class="badge" id="lcd-device">LCD · проверка…</span><span class="badge" id="aura-device">Aura · проверка…</span><span class="badge">Охлаждение · только чтение</span></div>
-<nav class="nav" aria-label="Разделы"><a href="#hardware">Оборудование</a><a href="#lcd">Экран</a><a href="#values">Мониторинг</a><a href="#aura">Подсветка</a></nav>
-  <section class="card" id="hardware">
-    <h2>Оборудование</h2>
-    <p class="muted" id="hardware-status" role="status">Читаю сведения Linux…</p>
-    <div id="hardware-list"></div>
-  </section>
-  <section class="card lcd" id="lcd">
-    <div><div class="lcd-preview" aria-label="Предпросмотр показаний">
-      <h3>RYUJIN II · ДАТЧИКИ</h3>
-      <img id="media-screen" alt="Локальный предпросмотр выбранного слайда" hidden><div id="scene-preview" hidden style="min-height:120px;white-space:pre-wrap;overflow-wrap:anywhere"></div><dl id="sensor-preview"><div><dt>CPU</dt><dd id="lcd-cpu">—</dd></div><div><dt>Жидкость</dt><dd id="lcd-liquid">—</dd></div>
-      <div><dt>Помпа</dt><dd id="lcd-pump">—</dd></div><div><dt>Радиатор 1</dt><dd id="lcd-fan1">—</dd></div></dl>
-    </div>
-    <p class="preview-caption">Макет 4:3 · не снимок физического LCD</p></div>
-    <div class="lcd-settings">
-      <h2>Предпросмотр LCD Ryujin II</h2>
-      <p class="muted" id="lcd-status">Проверка USB-контроллера…</p>
-      <p class="muted">Выбери режим и текст. Черновик сохраняется только в этом браузере.</p>
-      <div class="controls">
-        <label for="animation">Режим</label>
-        <select id="animation"><option value="off">Экран выключен</option><option value="monitor" selected>Живые датчики</option><option value="clock">Часы браузера · макет</option><option value="text">Свой текст</option><option value="media">Картинки / GIF / слайд-шоу</option><option value="0">Анимация 1</option><option value="1">Анимация 2</option><option value="2">Анимация 3</option></select>
-        <input id="lcd-text" aria-label="Текст LCD" maxlength="96" placeholder="Текст LCD (латиница)" value="RYUJIN II" hidden><button id="lcd-apply" disabled>Применить к LCD</button><button id="lcd-off" disabled>Выключить LCD</button>
+  <a id="skip-to-view" class="skip-link" href="#overview-title">К содержимому</a>
+  <div class="app-shell">
+    <header class="app-bar">
+      <div class="app-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <strong class="brand-name">Ryujin Panel</strong>
       </div>
-      <div id="media-editor" hidden>
-        <label for="media-files">Добавить изображения</label>
-        <input id="media-files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
-        <p class="preview-caption">PNG, JPG, WebP, GIF · до 10 файлов, 10 МБ каждый и 30 МБ всего. Автосохранение в этом браузере. Используй тот же адрес панели; очистка данных сайта удалит сохранённые файлы.</p>
-        <div class="controls">
-          <label>Размещение <select id="media-fit"><option value="contain">Целиком</option><option value="cover">Заполнить экран</option></select></label>
-          <label><input id="media-loop" type="checkbox" checked> По кругу</label>
-          <button id="media-play" disabled>Запустить</button><button id="media-stop" disabled>Остановить</button>
-          <button id="media-clear" disabled>Убрать все</button>
+      <nav class="nav" aria-label="Разделы панели">
+        <a data-nav="overview" href="#overview" aria-current="page">Обзор</a>
+        <a data-nav="hardware" href="#hardware">Оборудование</a>
+        <a data-nav="lcd" href="#lcd">Экран LCD</a>
+        <a data-nav="aura" href="#aura">Подсветка</a>
+      </nav>
+      <span id="status" class="badge connection-status" data-state="pending" role="status">Подключение…</span>
+    </header>
+    <main class="workspace">
+      <section id="overview" class="panel-view" data-view="overview" aria-labelledby="overview-title">
+        <header class="view-head">
+          <h1 class="view-title" id="overview-title" tabindex="-1">Мониторинг системы</h1>
+          <div class="view-actions last-sample">Последний замер <time id="last-update">—</time></div>
+        </header>
+        <div class="view-content">
+          <div class="values metric-strip" id="values" role="group" aria-label="Текущие показания"></div>
+          <div class="toolbar section-head">
+            <div>
+              <h2>История датчиков</h2>
+              <p class="muted" id="history-summary">Интервал измерений — 5 секунд</p>
+            </div>
+            <div class="controls">
+              <label for="period">Период</label>
+              <select id="period">
+                <option value="300">5 минут</option>
+                <option value="1800" selected>30 минут</option>
+              </select>
+              <button id="export-csv" type="button" disabled>Скачать CSV</button>
+            </div>
+          </div>
+          <div class="chart-grid plots">
+            <article class="chart-panel card">
+              <h3>Температура <span class="chart-unit">°C</span></h3>
+              <canvas id="temperatures" role="img" aria-label="График температуры жидкости и CPU"></canvas>
+              <div class="legend" id="temp-legend"></div>
+              <p id="cpu-peak" class="chart-note muted" hidden></p>
+            </article>
+            <article class="chart-panel card">
+              <h3>Обороты <span class="chart-unit">об/мин</span></h3>
+              <canvas id="speeds" role="img" aria-label="График оборотов помпы и вентиляторов"></canvas>
+              <div class="legend" id="rpm-legend"></div>
+            </article>
+          </div>
         </div>
-        <p class="preview-caption">Длительность каждого слайда — в секундах. Остановка фиксирует слайд; GIF продолжает собственную анимацию.</p>
-        <p id="media-storage" class="muted" role="status">Восстановление библиотеки…</p><p class="preview-caption"><a href="https://rog.asus.com/wallpapers/" target="_blank" rel="noopener noreferrer">Официальные обои ROG ↗</a> · Оригинальный набор заводских GIF пока не найден.</p><ol id="slide-list" aria-label="Порядок слайдов"></ol>
-        <p id="media-feedback" class="muted" role="status">Выбери файлы для предпросмотра.</p>
-      </div>
-      <div class="controls"><button id="save-draft">Сохранить черновик</button><button id="reset-draft">Сбросить макет</button></div><p id="lcd-feedback" class="muted" role="status"></p>
-    </div>
-  </section>
-  <section class="values" id="values" aria-label="Текущие показания"></section>
-  <div class="toolbar"><div><span class="muted" id="history-summary">Замер каждые 5 секунд</span> <button id="export-csv" disabled>Скачать CSV</button></div><label>Период <select id="period"><option value="300">5 минут</option><option value="1800" selected>30 минут</option></select></label></div>
-  <div class="plots">
-    <section class="card"><h2>Температура · °C</h2><canvas id="temperatures" role="img" aria-label="График температуры жидкости и CPU"></canvas><div class="legend" id="temp-legend"></div></section>
-    <section class="card"><h2>Обороты · об/мин</h2><canvas id="speeds" role="img" aria-label="График оборотов помпы и вентиляторов"></canvas><div class="legend" id="rpm-legend"></div></section>
+      </section>
+
+      <section class="panel-view" data-view="hardware" id="hardware" aria-labelledby="hardware-title" hidden>
+        <header class="view-head">
+          <h1 class="view-title" id="hardware-title" tabindex="-1">Оборудование</h1>
+          <p class="muted" id="hardware-status" role="status">Читаю сведения Linux…</p>
+        </header>
+        <div class="view-content">
+          <div class="device-list" id="hardware-list"></div>
+          <div class="devices" aria-label="Доступность USB-контроллеров">
+            <span class="badge" id="lcd-device">USB Ryujin II · проверка…</span>
+            <span class="badge" id="aura-device">USB Aura · проверка…</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-view" data-view="lcd" id="lcd" aria-labelledby="lcd-title" hidden>
+        <header class="view-head">
+          <h1 class="view-title" id="lcd-title" tabindex="-1">Экран LCD</h1>
+          <span class="badge preview-mode">Предпросмотр в браузере</span>
+        </header>
+        <div class="view-content lcd-layout lcd">
+          <figure class="lcd-stage card">
+            <div class="lcd-preview" aria-label="Предпросмотр дисплея">
+              <h3>RYUJIN II</h3>
+              <img id="media-screen" alt="Предпросмотр выбранного слайда" hidden>
+              <div id="scene-preview" hidden></div>
+              <dl id="sensor-preview">
+                <div><dt>CPU</dt><dd id="lcd-cpu">—</dd></div>
+                <div><dt>Жидкость</dt><dd id="lcd-liquid">—</dd></div>
+                <div><dt>Помпа</dt><dd id="lcd-pump">—</dd></div>
+                <div><dt>Радиатор 1</dt><dd id="lcd-fan1">—</dd></div>
+              </dl>
+            </div>
+            <figcaption class="preview-caption">Ryujin II · формат 4:3</figcaption>
+          </figure>
+          <div class="lcd-settings card">
+            <h2>Настройки макета</h2>
+            <div class="controls mode-controls">
+              <label for="animation">Режим</label>
+              <select id="animation">
+                <option value="off">Выключенный экран</option>
+                <option value="monitor" selected>Живые датчики</option>
+                <option value="clock">Часы браузера</option>
+                <option value="text">Свой текст</option>
+                <option value="media">Картинки и слайд-шоу</option>
+                <option value="0">Анимация 1</option>
+                <option value="1">Анимация 2</option>
+                <option value="2">Анимация 3</option>
+              </select>
+              <input id="lcd-text" aria-label="Текст LCD" maxlength="96" placeholder="Текст LCD (латиница)" value="RYUJIN II" hidden>
+            </div>
+            <div id="media-editor" hidden>
+              <label for="media-files">Добавить изображения</label>
+              <input id="media-files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+              <p class="preview-caption">PNG, JPG, WebP и GIF. До 10 файлов, до 10 МиБ каждый и 30 МиБ всего. Файлы сохраняются в этом браузере для текущего адреса панели.</p>
+              <div class="controls">
+                <label for="media-fit">Размещение</label>
+                <select id="media-fit"><option value="contain">Целиком</option><option value="cover">Заполнить экран</option></select>
+                <label><input id="media-loop" type="checkbox" checked> По кругу</label>
+              </div>
+              <div class="controls">
+                <button id="media-play" type="button" disabled>Запустить</button>
+                <button id="media-stop" type="button" disabled>Остановить</button>
+                <button id="media-clear" type="button" disabled>Убрать все</button>
+              </div>
+              <p class="preview-caption">Длительность слайда задаётся в секундах. Пауза удерживает слайд, GIF продолжает свою анимацию.</p>
+              <p id="media-storage" class="muted" role="status">Восстановление библиотеки…</p>
+              <p class="preview-caption"><a href="https://rog.asus.com/wallpapers/" target="_blank" rel="noopener noreferrer">Официальные обои ROG ↗</a></p>
+              <ol id="slide-list" aria-label="Порядок слайдов"></ol>
+              <p id="media-feedback" class="muted" role="status"></p>
+            </div>
+            <div class="controls draft-actions">
+              <button id="save-draft" type="button">Сохранить черновик</button>
+              <button id="reset-draft" type="button">Сбросить макет</button>
+            </div>
+            <p id="lcd-feedback" class="muted" role="status"></p>
+            <details class="device-output">
+              <summary>Физический дисплей</summary>
+              <p class="muted" id="lcd-status">Проверка USB-контроллера…</p>
+              <div class="controls">
+                <button id="lcd-apply" type="button" disabled>Применить к LCD</button>
+                <button id="lcd-off" type="button" disabled>Выключить LCD</button>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-view" data-view="aura" id="aura" aria-labelledby="aura-title" hidden>
+        <header class="view-head">
+          <h1 class="view-title" id="aura-title" tabindex="-1">Подсветка</h1>
+          <div class="view-actions controls">
+            <span class="muted" id="rgb-status" role="status">Подключение к OpenRGB…</span>
+            <button id="rgb-refresh" type="button">Обновить список зон</button>
+          </div>
+        </header>
+        <div class="view-content">
+          <div class="rgb-inventory">
+            <fieldset id="rgb-actions" aria-label="Управление зонами подсветки">
+              <div id="rgb-list"></div>
+            </fieldset>
+            <p class="muted" id="rgb-feedback" role="status"></p>
+          </div>
+          <details class="aura-draft card">
+            <summary>Предпросмотр цвета Aura</summary>
+            <div class="controls"><label for="color">Цвет макета</label><input id="color" type="color" value="#426fff"></div>
+            <div id="color-preview" class="color-preview"></div>
+            <div class="swatches" id="swatches" aria-label="Цветовые пресеты"></div>
+            <p class="muted" id="color-label"></p>
+          </details>
+        </div>
+      </section>
+    </main>
   </div>
-  <section class="card aura" id="aura">
-    <h2>Подсветка платы и памяти</h2>
-    <div class="rgb-inventory">
-      <div class="controls"><button id="rgb-refresh" type="button">Обновить список зон</button><span class="muted" id="rgb-status" role="status">Подключение к OpenRGB…</span></div>
-      <fieldset id="rgb-actions" aria-label="Управление зонами подсветки"><div id="rgb-list"></div></fieldset>
-      <p class="muted" id="rgb-feedback" role="status"></p>
-    </div>
-    <h3>Предпросмотр Aura</h3>
-    <div class="controls"><label for="color">Цвет макета</label><input id="color" type="color" value="#426fff"></div>
-    <div id="color-preview" class="color-preview"></div><div class="swatches" id="swatches" aria-label="Цветовые пресеты"></div><p class="muted" id="color-label"></p>
-  </section>
-</main>
 <script>
 const series = [
   ["liquid", "Жидкость", "#52c5fa"], ["cpu", "CPU", "#ffbd69"],
-  ["pump", "Помпа", "#8f9aff"], ["internal", "Встроенный", "#61dfb4"],
+  ["pump", "Помпа", "#8f9aff"], ["internal", "Встроенный вентилятор", "#61dfb4"],
   ["fan1", "Радиатор 1", "#66bbff"], ["fan2", "Радиатор 2", "#ffb36a"],
   ["fan3", "Радиатор 3", "#fc8dbb"], ["fan4", "Разъём 4", "#a9b4c5"],
 ];
 const get = id => document.getElementById(id);
-function hardwareCard(title, lines) {
+const kindNames = {motherboard:"Материнская плата", memory:"Оперативная память", cooler:"Система охлаждения"};
+function hardwareCard(kind, title, specs) {
   const card = document.createElement("article");
-  const heading = document.createElement("h3");
+  card.className = "hardware-card card";
+  card.dataset.kind = kind;
+  const kindLabel = document.createElement("span");
+  kindLabel.className = "device-kind";
+  kindLabel.textContent = kindNames[kind];
+  const heading = document.createElement("h2");
+  heading.className = "hw-title";
   heading.textContent = title;
-  const list = document.createElement("ul");
-  for (const text of lines.filter(Boolean)) {
-    const item = document.createElement("li");
-    item.textContent = text;
-    list.append(item);
+  const list = document.createElement("dl");
+  list.className = "spec-list";
+  for (const [label, value] of specs) {
+    if (value == null || value === "" || value === false) continue;
+    const row = document.createElement("div");
+    const term = document.createElement("dt"), entry = document.createElement("dd");
+    term.textContent = label;
+    entry.textContent = value;
+    row.append(term, entry);
+    list.append(row);
   }
-  card.append(heading, list);
+  card.append(kindLabel, heading, list);
   return card;
 }
 const capabilityLabels = {speed:"регулировка оборотов", lighting:"подсветка", display:"экран", screen_driver:"вывод на экран через liquidctl"};
@@ -182,7 +212,7 @@ const sensorLabels = {"Coolant temp":"Температура жидкости", 
 function sensorReading(s) {
   const label = sensorLabels[s.label] || s.label.replace(/^Controller fan (\d+) speed$/, "Вентилятор радиатора $1");
   const unit = s.unit === "rpm" ? "об/мин" : s.unit;
-  return label + " · " + (s.value == null ? "показание недоступно" : s.value.toLocaleString("ru-RU") + " " + unit);
+  return [label, s.value == null ? "Показание недоступно" : s.value.toLocaleString("ru-RU") + " " + unit];
 }
 let loadingHardware = false;
 async function refreshHardware() {
@@ -193,28 +223,30 @@ async function refreshHardware() {
     const response = await fetch("/api/hardware", {signal: AbortSignal.timeout(4500)});
     if (!response.ok) throw new Error();
     const {board, memory, coolers} = await response.json();
-    const cards = [hardwareCard("Материнская плата", [
-      [board.vendor, board.name].filter(Boolean).join(" · ") || "Linux не сообщил модель",
-      board.version && "Ревизия · " + board.version
+    const cards = [hardwareCard("motherboard", board.name || "Модель не определена", [
+      ["Производитель", board.vendor], ["Ревизия", board.version]
     ])];
-    cards.push(hardwareCard("Оперативная память", memory.length ? memory.map(m => [
-      m.location || "Слот " + m.slot, m.vendor, m.part, m.type,
-      m.bytes > 0 && (m.bytes / 1073741824).toLocaleString("ru-RU") + " ГиБ",
-      m.mt_s > 0 && m.mt_s + " MT/s"
-    ].filter(Boolean).join(" · ")) : ["Linux не сообщил данные установленных модулей"]));
-    for (const c of coolers) {
-      const source = c.evidence === "usb_description" ? "Возможная СЖО по описанию USB" : "Система жидкостного охлаждения";
-      const lines = [source + " · " + c.id + " · USB " + c.port,
-        c.features.length && "По спецификации модели · " + c.features.map(f => capabilityLabels[f] || f).join(", "),
-        c.drivers.length && "Драйвер ядра · " + c.drivers.join(", "),
-        c.pwm_channels > 0 && "Каналы PWM в Linux · " + c.pwm_channels,
-        ...c.sensors.map(sensorReading)];
-      if (!c.sensors.length) lines.push("Датчики этой СЖО пока недоступны через Linux hwmon");
-      cards.push(hardwareCard(c.name, lines));
+    for (const module of memory) {
+      cards.push(hardwareCard("memory", module.part || "Модуль памяти", [
+        ["Слот", module.location || (module.slot != null && "Слот " + module.slot)],
+        ["Производитель", module.vendor], ["Тип", module.type],
+        ["Объём", module.bytes > 0 && (module.bytes / 1073741824).toLocaleString("ru-RU") + " ГиБ"],
+        ["Скорость", module.mt_s > 0 && module.mt_s + " MT/s"]
+      ]));
     }
-    if (!coolers.length) cards.push(hardwareCard("Жидкостное охлаждение", ["Распознаваемая USB-система не обнаружена"]));
+    if (!memory.length) cards.push(hardwareCard("memory", "Нет сведений о модулях", []));
+    for (const c of coolers) {
+      const specs = [["USB", c.id + " · порт " + c.port],
+        ["Идентификация", c.evidence === "usb_description" && "Возможная СЖО по описанию USB"],
+        ["Функции модели", c.features.map(f => capabilityLabels[f] || f).join(", ")],
+        ["Драйвер ядра", c.drivers.join(", ")], ["Каналы PWM", c.pwm_channels > 0 && c.pwm_channels],
+        ...c.sensors.map(sensorReading)];
+      if (!c.sensors.length) specs.push(["Датчики", "Показания Linux hwmon недоступны"]);
+      cards.push(hardwareCard("cooler", c.name, specs));
+    }
+    if (!coolers.length) cards.push(hardwareCard("cooler", "USB-система не обнаружена", []));
     list.replaceChildren(...cards);
-    status.textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU") + " · автоматически каждые 30 секунд";
+    status.textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU");
   } catch {
     list.replaceChildren();
     status.textContent = "Нет связи с панелью. Повторю автоматически.";
@@ -259,49 +291,80 @@ async function setLighting(zone, color, deviceName) {
   }
 }
 function rgbCard(device) {
-  const card = document.createElement("section"), title = document.createElement("h4");
-  title.textContent = (device.type === "memory" ? "Память · " : "Плата · ") + device.name;
-  card.append(title);
+  const card = document.createElement("section"), head = document.createElement("header");
+  card.className = "rgb-device card";
+  card.dataset.kind = device.type;
+  const kind = document.createElement("span"), title = document.createElement("h2");
+  kind.className = "device-kind";
+  kind.textContent = kindNames[device.type] || device.type;
+  title.textContent = device.name;
+  head.className = "rgb-device-head";
+  head.append(kind, title);
+  if (device.mode) {
+    const mode = document.createElement("span");
+    mode.className = "mode-label";
+    mode.textContent = device.mode;
+    head.append(mode);
+  }
+  card.append(head);
   const supported = device.zones.find(z => z.target);
   if (device.type === "memory" && /kingston.*fury/i.test(device.name) && device.zones.filter(z => z.target).length > 1) {
     const note = document.createElement("p");
-    note.className = "muted";
+    note.className = "muted device-note";
     note.textContent = "При первом применении Kingston получает цвета обеих планок из OpenRGB. Исходный заводской эффект может измениться.";
     card.append(note);
   }
   if (supported && !device.direct) {
     const note = document.createElement("p");
-    note.className = "muted";
+    note.className = "muted device-note";
     note.textContent = "Режим " + (device.mode || "неизвестен") + ". Direct заменит общий эффект на всех зонах этого контроллера.";
     card.append(note, rgbButton("Включить Direct", "Включить Direct для " + device.name,
       () => setLighting(supported, null, device.name)));
   }
-  const zones = document.createElement("ul");
+  const zones = document.createElement("ul"), headers = document.createElement("ul");
+  zones.className = "zone-list";
+  headers.className = "header-list";
   for (const zone of device.zones) {
-    const row = document.createElement("li"), heading = document.createElement("div");
+    const row = document.createElement("li"), info = document.createElement("div");
+    row.className = "rgb-zone";
+    info.className = "zone-info";
+    const heading = document.createElement("strong"), state = document.createElement("small");
+    heading.className = "zone-name";
+    heading.textContent = zone.name;
+    state.className = "zone-state muted";
     const size = zone.leds === 0 && zone.maximum > 0 ? "размер не задан" : zone.leds + " LED";
-    heading.textContent = zone.name + " · " + size;
-    row.append(heading);
+    state.textContent = size;
+    info.append(heading, state);
+    row.append(info);
     if (zone.target && device.direct) {
       row.dataset.target = zone.target;
-      const state = document.createElement("small"), controls = document.createElement("div");
-      state.className = "muted";
-      state.textContent = zone.color ? "В OpenRGB · " + zone.color : "В OpenRGB · несколько цветов";
+      const current = zone.color === "#000000" ? "выключено · #000000" : zone.color || "несколько цветов";
+      state.textContent = size + " · " + current;
       const picker = document.createElement("input");
       picker.type = "color";
       picker.setAttribute("aria-label", "Цвет · " + zone.name);
       picker.value = rgbDrafts.get(zone.target) || (zone.color && zone.color !== "#000000" ? zone.color : "#62e5ef");
       picker.addEventListener("input", () => rgbDrafts.set(zone.target, picker.value));
-      controls.className = "controls";
+      const controls = document.createElement("div");
+      controls.className = "controls zone-controls";
       controls.append(picker,
         rgbButton("Применить", "Применить цвет · " + zone.name, () => setLighting(zone, picker.value, device.name)),
         rgbButton("Выключить", "Выключить · " + zone.name, () => setLighting(zone, "#000000", device.name)));
-      row.append(state, controls);
+      row.append(controls);
     }
-    zones.append(row);
+    if (device.type === "motherboard" && !zone.target && zone.leds === 0 && zone.maximum > 0) headers.append(row);
+    else zones.append(row);
   }
-  if (device.zones.length) card.append(zones);
-  else card.append(document.createTextNode("Контроллер не сообщил зон."));
+  if (zones.childElementCount) card.append(zones);
+  if (headers.childElementCount) {
+    const details = document.createElement("details"), summary = document.createElement("summary");
+    details.className = "zone-details";
+    details.dataset.controller = supported?.target || device.name;
+    summary.textContent = "Адресные разъёмы без настроенных LED (" + headers.childElementCount + ")";
+    details.append(summary, headers);
+    card.append(details);
+  }
+  if (!device.zones.length) card.append(document.createTextNode("Контроллер не сообщил зон."));
   return card;
 }
 async function refreshZones(force = false) {
@@ -317,9 +380,19 @@ async function refreshZones(force = false) {
     if (!response.ok) throw new Error(data.error);
     const signature = JSON.stringify(data.devices);
     if (signature !== rgbSignature) {
+      const expanded = new Set([...list.querySelectorAll(".zone-details[open]")].map(d => d.dataset.controller));
+      const focused = list.contains(document.activeElement) ? document.activeElement : null;
+      const focusTarget = focused?.closest("[data-target]")?.dataset.target;
+      const focusLabel = focused?.getAttribute("aria-label");
       const targets = new Set(data.devices.flatMap(d => d.zones.map(z => z.target)));
       for (const key of rgbDrafts.keys()) if (!targets.has(key)) rgbDrafts.delete(key);
-      list.replaceChildren(...data.devices.map(rgbCard));
+      const ordered = [...data.devices].sort((a, b) => Number(a.type === "memory") - Number(b.type === "memory"));
+      list.replaceChildren(...ordered.map(rgbCard));
+      for (const detail of list.querySelectorAll(".zone-details")) detail.open = expanded.has(detail.dataset.controller);
+      if (focusTarget && focusLabel) {
+        const row = [...list.querySelectorAll("[data-target]")].find(node => node.dataset.target === focusTarget);
+        [...(row?.querySelectorAll("[aria-label]") || [])].find(node => node.getAttribute("aria-label") === focusLabel)?.focus({preventScroll:true});
+      }
       rgbSignature = signature;
     }
     status.textContent = data.devices.length ? "OpenRGB подключён" : "OpenRGB подключён. Плата и память пока не обнаружены.";
@@ -339,74 +412,88 @@ async function refreshZones(force = false) {
 get("rgb-refresh").addEventListener("click", () => refreshZones());
 function refreshInventory() {
   if (!document.hidden) {
-    refreshHardware();
-    refreshZones();
+    if (!get("hardware").hidden) refreshHardware();
+    if (!get("aura").hidden) refreshZones();
   }
 }
-document.addEventListener("visibilitychange", refreshInventory);
-setInterval(refreshInventory, 30000);
-refreshInventory();
-const formatTime = time => new Date(time * 1000).toLocaleTimeString("ru-RU");
+const clockFormat = new Intl.DateTimeFormat("ru-RU", {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+const temperatureFormat = new Intl.NumberFormat("ru-RU", {minimumFractionDigits:1, maximumFractionDigits:1});
+const formatTime = time => clockFormat.format(time * 1000);
 const finite = Number.isFinite;
 let samples = [];
-let lcdAvailable = false;
 const valueNodes = new Map();
 const rangeNodes = new Map();
-let connected = false;
-for (const [key, label] of series) {
-  const card = document.createElement("div");
-  card.className = "card";
+for (const [key, label, color] of series) {
+  const card = document.createElement("article");
+  card.className = "metric-card card";
+  card.dataset.sensor = key;
+  card.style.setProperty("--color", color);
   const title = document.createElement("span");
-  title.className = "muted";
+  title.className = "metric-label";
   title.textContent = label;
   const value = document.createElement("strong");
   value.className = "metric";
-  value.textContent = "—";
+  const number = document.createElement("span"), unit = document.createElement("small");
+  number.className = "metric-number";
+  number.textContent = "—";
+  unit.className = "metric-unit";
+  unit.textContent = key === "liquid" || key === "cpu" ? "°C" : "об/мин";
+  value.append(number, " ", unit);
   const range = document.createElement("small"); range.className = "range"; rangeNodes.set(key, range);
   card.append(title, value, range);
   get("values").append(card);
-  valueNodes.set(key, value);
+  valueNodes.set(key, number);
 }
-function plot(id, legendId, rows, lines, seconds, isTemp) {
+function plot(id, legendId, rows, lines, isTemp) {
   const canvas = get(id);
   const box = canvas.getBoundingClientRect();
   const ratio = window.devicePixelRatio || 1;
   const width = box.width, height = box.height;
+  if (!width || !height) return;
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
   const legend = get(legendId);
-  legend.replaceChildren();
-  for (const [, label, color] of lines) {
-    const item = document.createElement("span");
-    item.textContent = label;
-    item.style.setProperty("--color", color);
-    legend.append(item);
+  if (!legend.childElementCount) {
+    for (const [, label, color] of lines) {
+      const item = document.createElement("span");
+      item.textContent = label;
+      item.style.setProperty("--color", color);
+      legend.append(item);
+    }
   }
   ctx.font = "11px system-ui";
   ctx.fillStyle = "#a7b3c6";
   const numbers = rows.flatMap(row => lines.map(([key]) => row[key])).filter(finite);
   if (!numbers.length) { ctx.fillText("Нет данных", 12, 22); return; }
   const top = 14, left = 43, right = width - 14, bottom = height - 23;
-  const newest = rows.at(-1).time, oldest = newest - seconds;
-  const step = isTemp ? 5 : 250;
-  const min = Math.floor(Math.min(...numbers) / step) * step;
-  const max = Math.max(min + step, Math.ceil(Math.max(...numbers) / step) * step);
-  const x = time => left + (time - oldest) * (right - left) / seconds;
+  const newest = rows.at(-1).time, oldest = rows[0].time;
+  const lowest = Math.min(...numbers), highest = Math.max(...numbers);
+  let step = isTemp ? 5 : 250;
+  while (highest - lowest > 6 * step) step *= 2;
+  const min = Math.floor(lowest / step) * step;
+  const max = Math.max(min + step, Math.ceil(highest / step) * step);
+  const x = time => oldest === newest ? (left + right) / 2 : left + (time - oldest) * (right - left) / (newest - oldest);
   const y = value => bottom - (value - min) * (bottom - top) / (max - min);
   ctx.textAlign = "right";
-  for (let i = 0; i <= 4; i++) {
-    const value = min + (max - min) * i / 4;
+  const intervals = Math.round((max - min) / step);
+  for (let tick = 0; tick <= intervals; tick++) {
+    const value = min + tick * step;
     const rowY = y(value);
     ctx.strokeStyle = "#303b4d";
     ctx.beginPath(); ctx.moveTo(left, rowY); ctx.lineTo(right, rowY); ctx.stroke();
-    ctx.fillText(Math.round(value), left - 7, rowY + 4);
+    ctx.fillText(String(value), left - 7, rowY + 4);
   }
-  ctx.textAlign = "left";
-  ctx.fillText(formatTime(oldest).slice(0, 5), left, height - 4);
-  ctx.textAlign = "right";
-  ctx.fillText(formatTime(newest).slice(0, 5), right, height - 4);
+  if (oldest === newest) {
+    ctx.textAlign = "center";
+    ctx.fillText(formatTime(newest), x(newest), height - 4);
+  } else {
+    ctx.textAlign = "left";
+    ctx.fillText(formatTime(oldest), left, height - 4);
+    ctx.textAlign = "right";
+    ctx.fillText(formatTime(newest), right, height - 4);
+  }
   for (const [key, , color] of lines) {
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
@@ -430,19 +517,29 @@ function draw() {
   const latest = samples.at(-1);
   const seconds = Number(get("period").value);
   const rows = latest ? samples.filter(row => row.time >= latest.time - seconds) : [];
+  const cpuPeak = rows.reduce((peak, row) =>
+    finite(row.cpu) && (!peak || row.cpu > peak.cpu) ? row : peak, null);
+  const peakNote = get("cpu-peak");
+  peakNote.hidden = !cpuPeak;
+  peakNote.textContent = cpuPeak ? "Пик CPU " + temperatureFormat.format(cpuPeak.cpu) + " °C в " + formatTime(cpuPeak.time) : "";
   for (const [key, value] of valueNodes) {
     const number = latest?.[key];
     const temp = key === "liquid" || key === "cpu";
-    value.textContent = finite(number) ? (temp ? number.toFixed(1) + " °C" : Math.round(number) + " об/мин") : "—";
+    const format = n => temp ? temperatureFormat.format(n) : Math.round(n).toString();
+    value.textContent = finite(number) ? format(number) : "—";
     const values = rows.map(row => row[key]).filter(finite);
-    rangeNodes.get(key).textContent = values.length ? "Мин " + Math.min(...values).toFixed(temp ? 1 : 0) + " / Макс " + Math.max(...values).toFixed(temp ? 1 : 0) : "Нет данных за период";
+    rangeNodes.get(key).textContent = values.length ? "Мин " + format(Math.min(...values)) + " / макс " + format(Math.max(...values)) : "Нет данных за период";
     const preview = get("lcd-" + key);
-    if (preview) preview.textContent = value.textContent;
+    if (preview) preview.textContent = finite(number) ? value.textContent + (temp ? " °C" : " об/мин") : "—";
   }
   get("export-csv").disabled = !rows.length;
-  get("history-summary").textContent = rows.length + " замеров · последние " + Math.round(seconds / 60) + " мин · время браузера";
-  plot("temperatures", "temp-legend", rows, series.slice(0, 2), seconds, true);
-  plot("speeds", "rpm-legend", rows, series.slice(2), seconds, false);
+  get("history-summary").textContent = !rows.length ? "Пока нет замеров" : rows.length === 1 ?
+    "Первый замер в " + formatTime(rows[0].time) :
+    formatTime(rows[0].time) + " – " + formatTime(rows.at(-1).time) + " · замеров: " + rows.length;
+  if (!get("overview").hidden) {
+    plot("temperatures", "temp-legend", rows, series.slice(0, 2), true);
+    plot("speeds", "rpm-legend", rows, series.slice(2), false);
+  }
 }
 async function refresh() {
   try {
@@ -450,22 +547,26 @@ async function refresh() {
     if (!response.ok) throw new Error();
     const data = await response.json();
     samples = data.samples;
-    connected = true;
-    get("lcd-device").textContent = data.lcd.detected ? "LCD · обнаружен" : "LCD · не найден";
-    get("aura-device").textContent = data.aura.detected ? "Aura · обнаружена" : "Aura · не найдена";
+    get("lcd-device").textContent = data.lcd.detected ? "USB Ryujin II · обнаружен" : "USB Ryujin II · не найден";
+    get("aura-device").textContent = data.aura.detected ? "USB Aura · обнаружен" : "USB Aura · не найден";
     const latest = samples.at(-1);
     const status = get("status");
-    const healthy = latest && series.some(([key]) => finite(latest[key])) && Date.now() / 1000 - latest.time < 20;
-    status.classList.toggle("error", !healthy);
+    const hasReading = latest && series.some(([key]) => finite(latest[key]));
+    const healthy = hasReading && Date.now() / 1000 - latest.time < 20;
+    status.dataset.state = healthy ? "online" : "pending";
     get("values").classList.toggle("stale", !healthy);
-    status.textContent = healthy ? "Обновлено в " + formatTime(latest.time) : "Нет свежих данных для графиков";
-    lcdAvailable = data.lcd.writable;
+    const statusText = healthy ? "На связи" : hasReading ? "Данные устарели" : "Ожидаем датчики";
+    if (status.textContent !== statusText) status.textContent = statusText;
+    const lastUpdate = get("last-update");
+    lastUpdate.textContent = latest ? formatTime(latest.time) : "—";
+    if (latest) lastUpdate.dateTime = new Date(latest.time * 1000).toISOString();
+    else lastUpdate.removeAttribute("datetime");
     const lcdStatus = get("lcd-status");
     lcdStatus.classList.toggle("error", Boolean(data.lcd.error));
     if (!data.lcd.detected) lcdStatus.textContent = "Контроллер дисплея Ryujin II не обнаружен";
     else if (data.lcd.write_block_reason) lcdStatus.textContent = data.lcd.write_block_reason;
     else if (data.lcd.error) lcdStatus.textContent = data.lcd.error;
-    else if (!lcdAvailable) lcdStatus.textContent = data.lcd.detected ?
+    else if (!data.lcd.writable) lcdStatus.textContent = data.lcd.detected ?
       "Экран найден. Для управления требуется правило доступа udev." : "Экран Ryujin II не найден.";
     else if (data.lcd.mode === "off") lcdStatus.textContent = "Контроллер подтвердил команду выключения LCD";
     else if (data.lcd.mode === "monitor") lcdStatus.textContent = "На LCD передаются показания датчиков";
@@ -476,20 +577,20 @@ async function refresh() {
     draw();
     previewScene();
   } catch {
-    connected = false;
     get("values").classList.add("stale");
     get("lcd-status").textContent = "Нет связи. Отображаются последние полученные данные.";
     get("lcd-device").textContent = "LCD · нет связи";
     get("aura-device").textContent = "Aura · нет связи";
-    lcdAvailable = false;
-    get("status").textContent = "Связь с панелью прервана";
-    get("status").classList.add("error");
+    const status = get("status");
+    status.dataset.state = "offline";
+    if (status.textContent !== "Нет связи") status.textContent = "Нет связи";
   }
   setTimeout(refresh, 5000);
 }
 
 // Local-only media: no upload endpoint, no fetch, no hardware calls.
 let slides = [], currentSlide = 0, slideTimer = null, mediaGeneration = 0, importing = false;
+let previewModeChosen = false;
 // Persist Blobs in IndexedDB, not expiring object URLs or localStorage.
 let mediaDBPromise, saveQueue = Promise.resolve();
 function mediaDB() {
@@ -537,10 +638,10 @@ async function restoreMedia() {
       get("media-fit").value = state.fit === "cover" ? "cover" : "contain";
       get("media-loop").checked = state.loop !== false;
       currentSlide = Number.isInteger(state.current) ? Math.max(0,Math.min(state.current,slides.length-1)) : 0;
-      if (slides.length) get("animation").value = "media";
+      if (slides.length && !previewModeChosen) get("animation").value = "media";
     }
     get("media-storage").textContent = "Библиотека готова · " + slides.length + " слайдов";
-    get("media-feedback").textContent = "Слайд-шоу восстановлено в остановленном состоянии.";
+    get("media-feedback").textContent = slides.length ? "Слайд-шоу готово к запуску." : "Выбери изображения для слайд-шоу.";
   } catch(error) {
     slides.forEach(s => URL.revokeObjectURL(s.url)); slides = [];
     get("media-storage").textContent = "Не удалось восстановить: " + error.message + ". Сохранённая копия не перезаписана.";
@@ -650,15 +751,14 @@ function previewScene() {
   get("media-screen").hidden = !media || !slides.length;
   if (!media) stopSlideshow();
   const sensor = mode === "monitor";
-  get("sensor-preview").style.display = sensor ? "grid" : "none";
+  get("sensor-preview").hidden = !sensor;
   box.hidden = sensor || (media && slides.length > 0);
   get("lcd-text").hidden = mode !== "text";
   box.textContent = media ? "Выбери изображения ниже" : mode === "off" ? "LCD выключен · предпросмотр" :
     mode === "text" ? get("lcd-text").value : mode === "clock" ?
     new Date().toLocaleTimeString("ru-RU") + "\nЧасы браузера · макет" : "Анимация " + (Number(mode) + 1) + "\nВизуальный образец пока недоступен";
-  document.querySelector(".lcd-preview h3").textContent = "RYUJIN II · ПРЕДПРОСМОТР";
 }
-get("animation").onchange = previewScene;
+get("animation").onchange = () => { previewModeChosen = true; previewScene(); };
 get("lcd-text").oninput = previewScene;
 function colorPreview() {
   get("color-preview").style.background = get("color").value;
@@ -680,13 +780,17 @@ get("save-draft").onclick = () => {
   } catch { get("lcd-feedback").textContent = "Браузер не разрешил сохранить черновик."; }
 };
 get("reset-draft").onclick = () => {
+  previewModeChosen = true;
   get("animation").value = "monitor"; get("lcd-text").value = "RYUJIN II"; get("color").value = "#426fff";
   try { localStorage.removeItem(draftKey); } catch {}
   previewScene(); colorPreview(); get("lcd-feedback").textContent = "Макет сброшен.";
 };
 try {
   const draft = JSON.parse(localStorage.getItem(draftKey));
-  if (draft && [...get("animation").options].some(o => o.value === draft.mode)) get("animation").value = draft.mode;
+  if (draft && [...get("animation").options].some(o => o.value === draft.mode)) {
+    get("animation").value = draft.mode;
+    previewModeChosen = true;
+  }
   if (typeof draft?.text === "string") get("lcd-text").value = draft.text.slice(0,96);
   if (/^#[0-9a-f]{6}$/i.test(draft?.color)) get("color").value = draft.color;
 } catch {}
@@ -699,6 +803,37 @@ get("export-csv").onclick = () => {
   const link = document.createElement("a"); link.href = url; link.download = "ryujin-telemetry.csv";
   link.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
 };
+const navLinks = [...document.querySelectorAll(".nav a[data-nav]")];
+const views = [...document.querySelectorAll(".panel-view[data-view]")];
+function selectView(moveFocus = false) {
+  const fragment = location.hash.slice(1);
+  const anchor = get(fragment);
+  const current = anchor?.closest(".panel-view") || get("overview");
+  for (const view of views) view.hidden = view !== current;
+  for (const link of navLinks) {
+    if (link.dataset.nav === current.dataset.view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  const title = current.querySelector(".view-title");
+  get("skip-to-view").href = "#" + title.id;
+  document.title = title.textContent + " · Ryujin Panel";
+  if (moveFocus) title.focus({preventScroll:true});
+  if (anchor && anchor !== current && current.contains(anchor)) {
+    anchor.scrollIntoView({block:"start"});
+  } else if (moveFocus) {
+    window.scrollTo({top:0, behavior:"instant"});
+  }
+  if (current.id === "overview") requestAnimationFrame(draw);
+  refreshInventory();
+}
+get("skip-to-view").addEventListener("click", event => {
+  event.preventDefault();
+  document.querySelector(".panel-view:not([hidden]) .view-title").focus();
+});
+window.addEventListener("hashchange", () => selectView(true));
+document.addEventListener("visibilitychange", refreshInventory);
+setInterval(refreshInventory, 30000);
+selectView();
 previewScene(); colorPreview();
 restoreMedia();
 setInterval(() => { if (get("animation").value === "clock") previewScene(); }, 1000);

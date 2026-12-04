@@ -105,6 +105,25 @@ class HTTPTests(unittest.TestCase):
     def test_bad_payload_rejected(self):
         self.assertEqual(self.request({'mode': []}), 400)
 
+    def test_dashboard_and_stylesheet_load_on_both_tunnel_ports(self):
+        for port in (18765, 28765):
+            with self.subTest(port=port):
+                for path, mime in [('/', 'text/html'), ('/panel.css', 'text/css')]:
+                    conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=3)
+                    try:
+                        conn.request('GET', path, headers={'Host': f'127.0.0.1:{port}'})
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(response.headers.get_content_type(), mime)
+                        self.assertEqual(response.getheader('Cache-Control'), 'no-store')
+                        body = response.read()
+                        if path == '/':
+                            self.assertIn(b'href="/panel.css"', body)
+                        else:
+                            self.assertIn(b'.app-shell', body)
+                    finally:
+                        conn.close()
+
     def test_alternate_ssh_tunnel_preserves_same_origin_rgb_controls(self):
         body = {'target': 'a' * 64, 'color': '#123456'}
         for name in ('127.0.0.1', 'localhost'):

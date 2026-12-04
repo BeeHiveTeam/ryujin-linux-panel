@@ -61,7 +61,10 @@ def send_custom(fd, mode):
         entries = [("", LCD_TEXT[i:i+24]) for i in range(0, 96, 24)]
     send_text_slots(fd, entries)
 
-PAGE = Path(__file__).with_name("index.html").read_bytes()
+UI_FILES = {
+    "/": (Path(__file__).with_name("index.html"), "text/html; charset=utf-8"),
+    "/panel.css": (Path(__file__).with_name("panel.css"), "text/css; charset=utf-8"),
+}
 
 
 def sample():
@@ -227,8 +230,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid_host():
             self.send_error(403)
-        elif self.path == "/":
-            self.reply(200, PAGE, "text/html; charset=utf-8")
+        elif self.path in UI_FILES:
+            path, content_type = UI_FILES[self.path]
+            try:
+                body = path.read_bytes()
+            except OSError:
+                self.send_error(503, "Panel asset unavailable")
+                return
+            self.reply(200, body, content_type)
         elif self.path == "/api/hardware":
             self.reply_json(200, read_host())
         elif self.path == "/api/openrgb":
