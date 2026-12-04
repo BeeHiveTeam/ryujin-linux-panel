@@ -19,6 +19,18 @@ ASUS specifies three physical Addressable Gen 2 headers and one Aura RGB header 
 
 The liquidctl Aura driver lists `18f3` with limited validation and supports synchronized hardware effects. Its `initialize` method explicitly ends direct mode. Use an explicit handover of the Aura controller for any fallback. Losing the SDK connection alone does not establish that OpenRGB has released the device. frugalRGB also marks this PID experimental. [liquidctl Aura guide](https://github.com/liquidctl/liquidctl/blob/main/docs/asus-aura-led-guide.md) · [liquidctl Aura implementation](https://github.com/liquidctl/liquidctl/blob/main/liquidctl/driver/aura_led.py) · [frugalRGB device list](https://github.com/emaspa/frugalRGB#readme)
 
+### OpenRGB 1.1 deployment and observed zones, 2026-12-04
+
+The user service now listens on `127.0.0.1:6742`. The two enabled detectors are `ASUS Aura Motherboard` and `Kingston Fury DDR5 DRAM`. The two occupied DIMMs are on PIIX4 SMBus port 0. OpenRGB's own connected client and the running panel's `GET /api/openrgb` returned the following inventory.
+
+| Controller | SDK zones | Configured LEDs |
+|---|---|---|
+| ASUS ROG CROSSHAIR X670E HERO | Aura Mainboard | 1 |
+| ASUS ROG CROSSHAIR X670E HERO | Addressable RGB Header 1, 2, 3 and 4 | 0 each, SDK reports a configurable range of 0–500 |
+| Kingston Fury DDR5 DRAM | Fury Slot 1 and Fury Slot 2 | 12 per zone |
+
+These are logical zone names. The length of a connected strip and the mapping of the four SDK channels to the physical connectors still require independent confirmation. The panel only requests SDK inventory. The Ryujin HID node retains its original root-only permissions.
+
 ### Ryujin II LCD
 
 The following two commands display the cooler and its active interface descriptors without elevated privileges.

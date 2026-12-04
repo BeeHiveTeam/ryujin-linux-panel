@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenRGB SDK for Ryujin Panel (Aura motherboard and Kingston DDR5)
+
+[Service]
+Environment=QT_QPA_PLATFORM=offscreen
+Environment=XDG_CONFIG_HOME=%h/.config/ryujin-openrgb
+# OpenRGB enables missing detectors by default. Seed the complete registry for this exact binary.
+ExecStartPre=/usr/bin/install -D -m 0600 %h/ryujin-panel/deploy/OpenRGB-1.1.json %h/.config/ryujin-openrgb/OpenRGB/OpenRGB.json
+ExecStart=%h/.local/opt/ryujin-openrgb/1.1/squashfs-root/AppRun --noautoconnect --server --server-host 127.0.0.1 --server-port 6742
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

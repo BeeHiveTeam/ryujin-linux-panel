@@ -8,6 +8,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from telemetry import sensors
+from openrgb_inventory import ProtocolError, read_inventory
 from hardware import (AURA_ID, LCD_ID, device_status, open_hid, send_report,
                       hid_command, HardwareWritesDisabled, WRITE_BLOCK_REASON)
 from validation import validate_lcd, parse_request
@@ -222,6 +223,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
         elif self.path == "/":
             self.reply(200, PAGE, "text/html; charset=utf-8")
+        elif self.path == "/api/openrgb":
+            try:
+                devices = read_inventory()
+            except OSError:
+                self.reply_json(503, {"error": "Нет ответа от локального OpenRGB SDK."})
+            except ProtocolError:
+                self.reply_json(503, {"error": "Не удалось прочитать список OpenRGB. Обновите его ещё раз."})
+            else:
+                self.reply_json(200, {"devices": devices})
         elif self.path == "/api/status":
             with LOCK:
                 readings = list(HISTORY)

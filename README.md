@@ -5,6 +5,7 @@
 ## Текущее состояние
 
 - Температуры CPU и жидкости, обороты помпы и вентиляторов: чтение Linux hwmon, графики и экспорт CSV.
+- В разделе Aura кнопка «Обновить список зон» запрашивает у локального OpenRGB SDK названия контроллеров платы и памяти, их зоны и настроенное число LED. Нулевая длина адресного канала означает, что размер не задан.
 - Предпросмотр изображений, GIF и слайд-шоу. Медиа сохраняются в IndexedDB браузера, настройки — в локальном хранилище. Лимиты: 10 МиБ на файл, 30 МиБ на библиотеку.
 - При отсутствии датчика значение недоступно: показания не подменяются демонстрационными.
 - **Запись USB из веб-панели заблокирована в `hardware.py`.** Элементы управления не означают, что соответствующая аппаратная функция включена.
@@ -30,6 +31,40 @@ ssh -N -L 18765:127.0.0.1:18765 USER@HOST
 ```
 
 Затем откройте тот же локальный адрес. Используйте постоянный адрес браузера: хранилище медиа привязано к origin и профилю браузера. Очистка данных сайта удаляет библиотеку; она не синхронизируется между устройствами. История датчиков хранится в памяти процесса, до 30 минут.
+
+## Зоны OpenRGB
+
+Панель читает список через `GET /api/openrgb` и TCP-соединение с `127.0.0.1:6742`. Запросы SDK согласуют версию протокола и читают описания устройств. Обновление списка в браузере использует уже обнаруженные контроллеры. Мониторинг через hwmon работает и при остановленной службе OpenRGB.
+
+На проверенном сервере с Ubuntu amd64 используется [OpenRGB 1.1](https://github.com/CalcProgrammer1/OpenRGB/releases/tag/release_1.1). Для платы ROG CROSSHAIR X670E HERO и Kingston Fury DDR5 в `deploy/OpenRGB-1.1.json` включены два детектора из реестра этой сборки. Служба использует отдельный каталог настроек и привязана к loopback. Следующие команды предполагают размещение репозитория в `~/ryujin-panel`.
+
+```sh
+(
+  set -eu
+  umask 077
+  dest="$HOME/.local/opt/ryujin-openrgb/1.1"
+  mkdir -p "$dest"
+  cd "$dest"
+  test ! -e squashfs-root
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  cd "$tmp"
+  curl -fL -o OpenRGB.AppImage https://github.com/CalcProgrammer1/OpenRGB/releases/download/release_1.1/OpenRGB_1.1_x86_64_8e16de2.AppImage
+  echo 'd556c2273b0ef863dbee7ffdb438304b382add5d685c93c60758b42de3b0268d  OpenRGB.AppImage' | sha256sum -c -
+  chmod 700 OpenRGB.AppImage
+  ./OpenRGB.AppImage --appimage-extract >/dev/null
+  mv -T squashfs-root "$dest/squashfs-root"
+)
+```
+
+```sh
+install -Dm600 ~/ryujin-panel/deploy/openrgb-sdk.service ~/.config/systemd/user/openrgb-sdk.service
+systemctl --user daemon-reload
+systemctl --user enable --now openrgb-sdk.service
+bash ~/ryujin-panel/deploy/enable-openrgb-access.sh
+```
+
+Последнюю команду выполняет обычный пользователь панели. Скрипт проверяет модель платы и путь устройств, затем через sudo устанавливает два правила udev. Группа пользователя получает доступ к HID подсветки `0b05:18f3` и шине PIIX4 SMBus port 0 с модулями памяти. Разрешение на SMBus распространяется на всю эту шину. После применения правил скрипт перезапускает SDK. Для другой платы сначала проверьте её USB ID и шину памяти.
 
 ## Автозапуск (необязательно)
 

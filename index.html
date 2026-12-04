@@ -23,6 +23,10 @@
     .legend span::before { content: ""; display: inline-block; background: var(--color); width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
     .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
     .aura { margin-top: 16px; }
+    .rgb-inventory { border-bottom: 1px solid #29343e; margin-bottom: 16px; padding-bottom: 12px; }
+    #rgb-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+    #rgb-list h4 { margin: 0 0 6px; }
+    #rgb-list ul { margin: 0; padding-inline-start: 20px; }
     .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     button, select, input { font: inherit; }
     button, select { border: 1px solid #40516c; border-radius: 7px; background: #22314a; color: inherit; padding: 7px 11px; }
@@ -125,7 +129,12 @@
     <section class="card"><h2>Обороты · об/мин</h2><canvas id="speeds" role="img" aria-label="График оборотов помпы и вентиляторов"></canvas><div class="legend" id="rpm-legend"></div></section>
   </div>
   <section class="card aura" id="aura">
-    <p class="eyebrow">02 / Lighting studio</p><h2>Предпросмотр Aura</h2>
+    <h2>Подсветка платы и памяти</h2>
+    <div class="rgb-inventory">
+      <div class="controls"><button id="rgb-refresh" type="button">Обновить список зон</button><span class="muted" id="rgb-status" role="status">Подключение к OpenRGB…</span></div>
+      <div id="rgb-list"></div>
+    </div>
+    <h3>Предпросмотр Aura</h3>
     <p class="muted" id="aura-status">Проверка контроллера USB…</p>
     <div class="controls"><label for="color">Цвет макета</label><input id="color" type="color" value="#426fff"><button id="apply" disabled>Применить</button><button id="off" disabled>Выключить всю Aura</button></div>
     <div id="color-preview" class="color-preview"></div><div class="swatches" id="swatches" aria-label="Цветовые пресеты"></div><p class="muted" id="color-label"></p><p class="muted">Выключение: плата и её RGB/ARGB-разъёмы. Память и отдельные USB-устройства пока не управляются.</p><p id="feedback" class="muted" role="status"></p>
@@ -139,6 +148,42 @@ const series = [
   ["fan3", "Радиатор 3", "#fc8dbb"], ["fan4", "Разъём 4", "#a9b4c5"],
 ];
 const get = id => document.getElementById(id);
+async function refreshZones() {
+  const button = get("rgb-refresh"), status = get("rgb-status"), list = get("rgb-list");
+  button.disabled = true;
+  status.textContent = "Читаю список OpenRGB…";
+  try {
+    const response = await fetch("/api/openrgb", {signal: AbortSignal.timeout(4500)});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    const cards = data.devices.map(device => {
+      const card = document.createElement("section"), title = document.createElement("h4");
+      title.textContent = (device.type === "memory" ? "Память · " : "Плата · ") + device.name;
+      card.append(title);
+      const zones = document.createElement("ul");
+      for (const zone of device.zones) {
+        const row = document.createElement("li");
+        const size = zone.leds === 0 && zone.maximum > 0 ? "размер не задан" : zone.leds + " LED";
+        row.textContent = zone.name + " · " + size;
+        zones.append(row);
+      }
+      if (device.zones.length) card.append(zones);
+      else card.append(document.createTextNode("Контроллер не сообщил зон."));
+      return card;
+    });
+    list.replaceChildren(...cards);
+    status.textContent = cards.length ? "OpenRGB подключён" : "OpenRGB подключён. Плата и память пока не обнаружены.";
+    if (cards.length && !data.devices.some(device => device.type === "memory")) {
+      status.textContent += " · Память не обнаружена";
+    }
+  } catch (error) {
+    list.replaceChildren();
+    status.textContent = error.name === "TimeoutError" ? "Время ожидания OpenRGB истекло." :
+      (error.message || "Не удалось загрузить список зон.");
+  } finally { button.disabled = false; }
+}
+get("rgb-refresh").addEventListener("click", refreshZones);
+refreshZones();
 const formatTime = time => new Date(time * 1000).toLocaleTimeString("ru-RU");
 const finite = Number.isFinite;
 let samples = [];
