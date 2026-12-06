@@ -1,6 +1,7 @@
 """Rolling 24-hour archive of read-only hwmon samples."""
 import csv
 import io
+import json
 import math
 import os
 import sqlite3
@@ -44,13 +45,19 @@ def pwm_value(value):
 def cpu_peaks(rows):
     hourly = {}
     hourly_with_pwm = {}
+    hourly_with_workload = {}
     candidates = []
     last_time = level = start = None
     rising = False
-    for stamp, value, has_pwm in rows:
+    for stamp, value, has_pwm, has_workload in rows:
         if value is not None:
             hour = int(stamp // 3600)
-            for group in ((hourly, hourly_with_pwm) if has_pwm else (hourly,)):
+            groups = [hourly]
+            if has_pwm:
+                groups.append(hourly_with_pwm)
+            if has_workload:
+                groups.append(hourly_with_workload)
+            for group in groups:
                 if hour not in group or value > group[hour]["cpu"]:
                     group[hour] = {"time": stamp, "cpu": value}
         if value is None or level is None or stamp - last_time >= 15:
@@ -69,7 +76,8 @@ def cpu_peaks(rows):
             spikes.append(peak)
             if len(spikes) == 10:
                 break
-    return list(reversed(hourly.values())), spikes, list(reversed(hourly_with_pwm.values()))
+    return (list(reversed(hourly.values())), spikes, list(reversed(hourly_with_pwm.values())),
+            list(reversed(hourly_with_workload.values())))
 
 
 class HistoryStore:
@@ -87,6 +95,7 @@ class HistoryStore:
             try:
                 db.execute("PRAGMA journal_mode=WAL")
                 db.execute("PRAGMA synchronous=FULL")
+                db.execute("PRAGMA foreign_keys=ON")
                 with db:
                     # Check and extend the schema under the same writer lock on every startup.
                     db.execute("BEGIN IMMEDIATE")
@@ -98,6 +107,9 @@ class HistoryStore:
                         if column not in existing:
                             db.execute(f"ALTER TABLE samples ADD COLUMN {column} INTEGER "
                                        f"CHECK ({column} BETWEEN 0 AND 100)")
+                    db.execute("CREATE TABLE IF NOT EXISTS sample_workloads ("
+                               "time REAL PRIMARY KEY REFERENCES samples(time) ON DELETE CASCADE, "
+                               "payload TEXT NOT NULL) WITHOUT ROWID")
             except BaseException:
                 db.close()
                 raise
@@ -118,14 +130,19 @@ class HistoryStore:
                 stamp = sample.get("time")
                 if finite_number(stamp) and since <= stamp <= now:
                     values = (sample.get(key) for key in SENSOR_METRICS)
-                    yield (stamp, *(v if finite_number(v) else None for v in values),
+                    row = (stamp, *(v if finite_number(v) else None for v in values),
                            *(pwm_value(sample.get(key)) for key in PWM_FIELDS.values()))
+                    yield row, sample.get("workload_json")
 
         with self.lock:
             db = self._connection()
             with db:
-                db.executemany(f"INSERT INTO samples ({SELECT_COLUMNS}) "
-                               f"VALUES ({PLACEHOLDERS}) ON CONFLICT(time) DO NOTHING", records())
+                for row, payload in records():
+                    inserted = db.execute(f"INSERT INTO samples ({SELECT_COLUMNS}) "
+                                          f"VALUES ({PLACEHOLDERS}) ON CONFLICT(time) DO NOTHING", row)
+                    if inserted.rowcount and payload is not None:
+                        db.execute("INSERT INTO sample_workloads(time, payload) VALUES (?, ?)",
+                                   (row[0], payload))
                 db.execute("DELETE FROM samples WHERE time < ?", (since,))
 
     def recent(self, now):
@@ -143,9 +160,10 @@ class HistoryStore:
                 f"SELECT CAST(time / {BUCKET} AS INTEGER) * {BUCKET} AS bucket, "
                 f"COUNT(*), MIN(time), MAX(time), {RANGES}, {PWM_TIMES} FROM samples "
                 "WHERE time BETWEEN ? AND ? GROUP BY bucket ORDER BY bucket", window).fetchall()
-            cpu_rows = db.execute(f"SELECT time, cpu, ({HAS_PWM}) FROM samples WHERE time BETWEEN ? AND ? "
+            cpu_rows = db.execute(f"SELECT time, cpu, ({HAS_PWM}), w.time IS NOT NULL FROM samples "
+                                  "LEFT JOIN sample_workloads w USING (time) WHERE time BETWEEN ? AND ? "
                                   "ORDER BY time", window).fetchall()
-        peaks, spikes, pwm_peaks = cpu_peaks(cpu_rows)
+        peaks, spikes, pwm_peaks, workload_peaks = cpu_peaks(cpu_rows)
         buckets = []
         for row in groups:
             split = 4 + 2 * len(METRICS)
@@ -159,6 +177,7 @@ class HistoryStore:
         return {
             "start": window[0], "end": now, "bucket_seconds": BUCKET,
             "buckets": buckets, "peaks": peaks, "spikes": spikes, "pwm_peaks": pwm_peaks,
+            "workload_peaks": workload_peaks,
         }
 
     def peak_window(self, stamp, now):
@@ -167,9 +186,17 @@ class HistoryStore:
         start, end = max(now - DAY, stamp - PEAK_RADIUS), min(now, stamp + PEAK_RADIUS)
         with self.lock:
             rows = self._connection().execute(
-                f"SELECT {SELECT_COLUMNS} FROM samples WHERE time BETWEEN ? AND ? ORDER BY time",
+                f"SELECT {SELECT_COLUMNS}, payload FROM samples LEFT JOIN sample_workloads USING (time) "
+                "WHERE time BETWEEN ? AND ? ORDER BY time",
                 (start, end)).fetchall()
-        samples = [dict(zip(COLUMNS, row)) for row in rows]
+        samples = []
+        for row in rows:
+            sample = dict(zip(COLUMNS, row))
+            try:
+                sample["workload"] = json.loads(row[-1]) if row[-1] is not None else None
+            except json.JSONDecodeError:
+                sample["workload"] = None
+            samples.append(sample)
         if not any(row["time"] == stamp and row["cpu"] is not None for row in samples):
             return None
         return {"time": stamp, "start": start, "end": end, "samples": samples,

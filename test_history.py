@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -159,6 +160,32 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(bucket["pwm_span"], {"radiator_pwm_pct": (right, right)})
         self.assertIsNone(bucket["min"]["pump_pwm_pct"])
         self.assertIsNone(bucket["max"]["internal_pwm_pct"])
+
+    def test_workload_matches_exact_sample_and_survives_reopen_and_retry(self):
+        earliest = self.now - 10
+        data = {"start": earliest, "busy_pct": 24, "guest_pct": 5, "processes": [], "vms": []}
+        old = {"time": earliest, "cpu": 85}
+        new = {"time": earliest + 5, "cpu": 62, "workload_json": json.dumps(data)}
+        self.store.save([old, new], self.now)
+        self.store.close()
+        self.store.save([{**old, "workload_json": "{}"}, {**new, "workload_json": "{}"}], self.now)
+        rows = self.store.peak_window(earliest, self.now)["samples"]
+        self.assertIsNone(rows[0]["workload"])
+        self.assertEqual(rows[1]["workload"], data)
+        self.assertEqual(self.store.day(self.now)["workload_peaks"], [{"time": earliest + 5, "cpu": 62}])
+        self.assertNotIn("workload", self.store.recent(self.now)[1])
+        self.assertNotIn("workload", self.store.day_csv(self.now).decode())
+        self.store.save([], self.now + DAY)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sample_workloads").fetchone()[0], 0)
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_workload_insert_failure_rolls_back_temperatures_and_retries(self):
+        with self.assertRaises(sqlite3.Error):
+            self.store.save([{"time": self.now, "cpu": 60, "workload_json": object()}], self.now)
+        self.assertEqual(self.store.recent(self.now), [])
+        self.store.save([{"time": self.now, "cpu": 60, "workload_json": '{"start":42}'}], self.now)
+        self.assertEqual(self.store.peak_window(self.now, self.now)["samples"][0]["workload"], {"start": 42})
 
 
 if __name__ == "__main__":

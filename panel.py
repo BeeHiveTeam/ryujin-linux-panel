@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl
 from telemetry import sensors
+from workload import WorkloadSampler
 from history_store import DAY, PWM_FIELDS, HistoryStore, default_path, finite_number
 from host_inventory import read_host
 from openrgb_inventory import ProtocolError, ZoneConflict, change_zone, read_inventory
@@ -103,6 +104,7 @@ def restore_history():
 def sample():
     global CURRENT_PWM_PERCENT
     pending = deque(maxlen=DAY // 5 + 1)
+    workloads = WorkloadSampler()
     retry_at = 0
     while True:
         reading = sensors()
@@ -112,7 +114,13 @@ def sample():
         with LOCK:
             CURRENT_PWM_PERCENT = duty
             HISTORY.append(reading)
-        pending.append(reading)
+        workload = workloads.read(reading["time"])
+        if workload is None:
+            pending.append(reading)
+        else:
+            # Keep process details out of the frequently polled live-status response.
+            payload = json.dumps(workload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            pending.append({**reading, "workload_json": payload})
         if time.monotonic() >= retry_at:
             try:
                 ARCHIVE.save(pending, time.time())

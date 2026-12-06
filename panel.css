@@ -321,6 +321,18 @@ button, input, select, summary, a { -webkit-tap-highlight-color: transparent; }
 .peak-detail caption { text-align: left; color: var(--secondary); font-weight: 600; }
 .peak-detail th, .peak-detail td { text-align: left; padding: .3rem .6rem .3rem 0; border-bottom: 1px solid var(--line-soft); }
 .peak-detail tbody th { font-weight: 450; }
+.peak-workload { border-block: 1px solid var(--line); padding-block: .85rem; }
+.peak-workload h4, .peak-workload h5 { margin: 0 0 .3rem; font-size: 1rem; }
+.peak-workload h5 { font-size: .88rem; color: var(--secondary); }
+#workload-summary { font-variant-numeric: tabular-nums; }
+.workload-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .8rem 2rem; margin-top: .75rem; }
+.workload-lists ul { list-style: none; padding: 0; margin: 0; }
+.workload-lists li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .12rem .5rem; padding: .3rem 0; border-top: 1px solid var(--line-soft); }
+.workload-lists li.muted { display: block; }
+.workload-lists strong, .workload-lists small { overflow-wrap: anywhere; }
+.workload-lists li span { color: var(--accent); font-variant-numeric: tabular-nums; }
+.workload-lists small { grid-column: 1 / -1; color: var(--muted); }
+#workload-note { margin-top: .65rem; font-size: .82rem; }
 #show-max-peak, #retry-peak { margin-top: .6rem; }
 .chart-panel { padding: clamp(1rem, 2vw, 1.45rem); }
 .chart-panel h3 { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; margin-bottom: 1.1rem; }

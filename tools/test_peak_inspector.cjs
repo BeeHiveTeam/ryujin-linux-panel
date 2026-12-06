@@ -12,6 +12,13 @@ const row = (offset, cpu, pwm) => ({
   time: peak + offset, cpu, liquid: offset === -35 ? null : 32, pump: 2700, internal: 1800,
   fan1: 1100, fan2: 1150, fan3: 1200, fan4: 0,
   pump_pwm_pct: pwm, internal_pwm_pct: 30, radiator_pwm_pct: 63,
+  workload: offset < -5 ? null : {
+    start: peak + offset - 5, busy_pct: offset === 0 ? 28.5 : 6, guest_pct: offset === 0 ? 17 : 0,
+    processes: [{name:"worker <img>", pid:101, user:"ubuntu", parent:"mina", group:"Docker 0123456789ab",
+      cpu_pct:offset === 0 ? 5.25 : 0.006}],
+    vms: offset === 0 ? [{name:"lab", engine:"QEMU/KVM", pid:202, user:"vm-user", cpu_pct:18.5}] : [],
+    vm_count: offset === 0 ? 1 : 0, denied: 0,
+  },
 });
 
 for (const width of [390, 1366]) {
@@ -35,7 +42,8 @@ for (const width of [390, 1366]) {
       if (url.pathname === "/api/status") return route.fulfill({json: {samples: rows, lcd: {}, aura: {}}});
       if (url.pathname === "/api/history/24h") {
         const peaks = [row(0, 86, 100), other];
-        return route.fulfill({json: {start: peak - 86300, end: peak + 100, peaks, spikes: peaks, buckets: []}});
+        return route.fulfill({json: {start: peak - 86300, end: peak + 100, peaks, spikes: peaks,
+          workload_peaks: [peaks[0]], buckets: []}});
       }
       if (url.pathname === "/api/history/peak") {
         const time = Number(url.searchParams.get("time"));
@@ -51,12 +59,21 @@ for (const width of [390, 1366]) {
     await el("show-max-peak").click();
     await slider.waitFor();
     assert.match(await el("peak-sample-time").innerText(), /в момент пика/);
+    assert.match(await el("workload-summary").innerText(), /02:52:54–02:52:59.*28,5 %.*17 %/);
+    assert.match(await el("workload-processes").innerText(), /worker <img>.*5,25 %/s);
+    assert.match(await el("workload-processes").innerText(), /родитель mina.*Docker 0123456789ab/);
+    assert.equal(await el("workload-processes").locator("img").count(), 0);
+    assert.match(await el("workload-vms").innerText(), /lab.*18,5 %.*QEMU\/KVM.*PID 202/s);
     const title = await el("selected-peak-title").innerText();
     await slider.press("ArrowLeft");
     assert.equal(await el("peak-pump-pwm").innerText(), "0 %");
+    assert.match(await el("workload-processes").innerText(), /<0,01 %/);
+    assert.match(await el("workload-vms").innerText(), /Видимых процессов ВМ нет/);
     assert.match(await slider.getAttribute("aria-valuetext"), /5 с до пика/);
     await slider.press("Home");
     assert.equal(await el("peak-pump-pwm").innerText(), "—");
+    assert.match(await el("workload-summary").innerText(), /нет записи нагрузки/);
+    assert.equal(await el("workload-lists").isVisible(), false);
     assert.match(await el("peak-sample-temperatures").innerText(), /Жидкость —/);
     assert.equal(await el("peak-radiator-rpm").innerText(), "1100 / 1150 / 1200 / 0");
     for (const id of ["speeds", "pwm-history", "temperatures"]) {
@@ -77,6 +94,9 @@ for (const width of [390, 1366]) {
     assert.equal(await slider.inputValue(), "0");
     assert.match(await el("peak-sample-time").innerText(), /5 с до пика/);
     await el("leave-peak").click();
+    await el("peak-mode").selectOption("workload");
+    assert.equal(await el("peak-list").locator("button").count(), 1);
+    await el("peak-mode").selectOption("spikes");
     await page.locator('#peak-list [data-peak-time="' + secondPeak + '"]').click();
     await el("peak-snapshot").waitFor();
     assert.equal(await slider.isDisabled(), true);

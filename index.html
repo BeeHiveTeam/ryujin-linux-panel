@@ -73,6 +73,15 @@
                 <button type="button" id="reset-peak-sample">К пику</button>
               </div>
             </div>
+            <section id="peak-workload" class="peak-workload" aria-labelledby="workload-title" hidden>
+              <h4 id="workload-title">Что нагружало CPU</h4>
+              <p id="workload-summary"></p>
+              <div id="workload-lists" class="workload-lists" hidden>
+                <div><h5>Процессы</h5><ul id="workload-processes"></ul></div>
+                <div><h5>Виртуальные машины</h5><ul id="workload-vms"></ul></div>
+              </div>
+              <p id="workload-note" class="muted" hidden></p>
+            </section>
             <table id="peak-snapshot" hidden>
               <caption id="peak-sample-temperatures"></caption>
               <thead><tr><th scope="col">Канал</th><th scope="col">PWM</th><th scope="col">Обороты, об/мин</th></tr></thead>
@@ -111,6 +120,7 @@
                 <option value="spikes">Самые высокие всплески</option>
                 <option value="hours">Максимумы по часам</option>
                 <option value="pwm">Часовые максимумы с PWM</option>
+                <option value="workload">Часовые максимумы с записью нагрузки</option>
               </select>
             </div>
             <p class="muted" id="peak-description"></p>
@@ -535,6 +545,50 @@ async function loadPeak(stamp, focus = true) {
 const percentText = n => Number.isInteger(n) && n >= 0 && n <= 100 ? n + " %" : "—";
 const rpmText = n => finite(n) ? String(Math.round(n)) : "—";
 const degreesText = n => finite(n) ? temperatureFormat.format(n) + " °C" : "—";
+const cpuShareFormat = new Intl.NumberFormat("ru-RU", {maximumFractionDigits:2});
+function cpuShare(value) {
+  if (!finite(value)) return "—";
+  return value > 0 && value < 0.01 ? "<0,01 %" : cpuShareFormat.format(value) + " %";
+}
+function workloadList(id, entries, emptyLabel) {
+  const list = get(id);
+  const fragment = document.createDocumentFragment();
+  for (const entry of entries) {
+    const item = document.createElement("li"), name = document.createElement("strong");
+    const percent = document.createElement("span"), detail = document.createElement("small");
+    name.textContent = entry.name;
+    percent.textContent = cpuShare(entry.cpu_pct);
+    const parent = entry.parent ? "родитель " + entry.parent : "";
+    detail.textContent = [entry.engine, entry.user, "PID " + entry.pid, parent, entry.group].filter(Boolean).join(" · ");
+    item.append(name, percent, detail); fragment.append(item);
+  }
+  if (!entries.length) {
+    const empty = document.createElement("li");
+    empty.className = "muted"; empty.textContent = emptyLabel; fragment.append(empty);
+  }
+  list.replaceChildren(fragment);
+}
+let displayedWorkloadRow = null;
+function drawWorkload(row) {
+  if (row === displayedWorkloadRow) return;
+  displayedWorkloadRow = row;
+  const load = row.workload;
+  get("workload-lists").hidden = !load;
+  get("workload-note").hidden = !load;
+  if (!load) {
+    get("workload-summary").textContent = "Для этого замера нет записи нагрузки.";
+    return;
+  }
+  get("workload-summary").textContent = formatTime(load.start) + "–" + formatTime(row.time) +
+    " · занято " + cpuShare(load.busy_pct) + " сервера · гостевой код " + cpuShare(load.guest_pct);
+  workloadList("workload-processes", load.processes, "У видимых процессов прирост CPU не зафиксирован.");
+  workloadList("workload-vms", load.vms, load.guest_pct > 0 ?
+    "Гостевая нагрузка зарегистрирована, процесс ВМ определить не удалось." : "Видимых процессов ВМ нет.");
+  let note = "100 % — все логические CPU сервера. До 8 строк в каждом списке. Процессы, завершившиеся между замерами, могут пропасть из списка.";
+  if (load.vm_count > load.vms.length) note += " Всего обнаружено ВМ: " + load.vm_count + ".";
+  if (load.denied) note += " Часть счётчиков процессов недоступна для чтения.";
+  get("workload-note").textContent = note;
+}
 function drawSelectedPeak() {
   const visible = dailyPeriod() && peakTime !== null;
   get("peak-detail").hidden = !visible;
@@ -548,11 +602,13 @@ function drawSelectedPeak() {
   if (get("peak-window-status").textContent !== message) get("peak-window-status").textContent = message;
   get("retry-peak").hidden = !peakError;
   get("peak-inspector").hidden = !peak;
+  get("peak-workload").hidden = !peak;
   get("peak-snapshot").hidden = !peak;
   if (!peak) return;
   const rows = peakData.samples;
   const index = rows.findIndex(s => s.time === peakSampleTime);
   const row = rows[index];
+  drawWorkload(row);
   const delta = Math.round(row.time - peakTime);
   const relative = delta === 0 ? "в момент пика" : Math.abs(delta) + (delta < 0 ? " с до пика" : " с после пика");
   const timeLabel = formatTime(row.time) + " · " + relative;
@@ -607,10 +663,13 @@ get("peak-list").onclick = event => {
 
 function drawPeakList() {
   const mode = get("peak-mode").value;
-  const field = {hours:"peaks", spikes:"spikes", pwm:"pwm_peaks"}[mode];
+  const field = {hours:"peaks", spikes:"spikes", pwm:"pwm_peaks", workload:"workload_peaks"}[mode];
   const peaks = dayData?.[field] || [];
   let description = "До 10 самых высоких всплесков с интервалом от 5 минут. Время местное.";
-  if (mode === "pwm") {
+  if (mode === "workload") {
+    description = peaks.length ? "Максимум каждого часа среди замеров с записью нагрузки CPU. Время местное." :
+      "За эти сутки ещё нет замеров CPU с записью нагрузки.";
+  } else if (mode === "pwm") {
     description = peaks.length ? "Максимум каждого часа среди замеров с показаниями PWM. Время местное." :
       "За эти сутки ещё нет замеров CPU с показаниями PWM.";
   } else if (mode === "hours") {

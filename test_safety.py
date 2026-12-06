@@ -86,15 +86,19 @@ class SamplerTests(unittest.TestCase):
 
         with patch.object(panel, "HISTORY", panel.deque(maxlen=360)), patch.object(panel, "CURRENT_PWM_PERCENT", None), \
                 patch.object(panel, "sensors", side_effect=readings), patch.object(panel.time, "sleep", finish_sample), \
+                patch.object(panel, "WorkloadSampler") as sampler, \
                 patch.object(panel.ARCHIVE, "save", side_effect=lambda rows, now: archived.extend(rows)):
+            sampler.return_value.read.side_effect = (None, {"start": 1})
             with self.assertRaises(InterruptedError):
                 panel.sample()
             self.assertEqual(observed, [duty, None])
-            self.assertEqual(archived, [
+            self.assertEqual(list(panel.HISTORY), [
                 {"time": 1, "pump": 2700, "pump_pwm_pct": 100, "internal_pwm_pct": 0, "radiator_pwm_pct": 63},
                 {"time": 6, "cpu": 45, "pump_pwm_pct": None, "internal_pwm_pct": None, "radiator_pwm_pct": None},
             ])
-            self.assertEqual(list(panel.HISTORY), archived)
+            self.assertEqual(archived[0], panel.HISTORY[0])
+            self.assertEqual(archived[1], {**panel.HISTORY[1], "workload_json": '{"start":1}'})
+            self.assertEqual([call.args[0] for call in sampler.return_value.read.call_args_list], [1, 6])
 
     def test_disk_failure_keeps_live_samples_and_retries_the_backlog(self):
         readings = [{"time": panel.time.time() - i, "cpu": 45 + i} for i in (3, 2, 1)]
@@ -107,10 +111,12 @@ class SamplerTests(unittest.TestCase):
 
         with patch.object(panel, "HISTORY", panel.deque(maxlen=360)), patch.object(panel, "ARCHIVE_ERROR", False), \
                 patch.object(panel.ARCHIVE, "save", side_effect=save), \
+                patch.object(panel, "WorkloadSampler") as sampler, \
                 patch.object(panel, "sensors", side_effect=readings), \
                 patch.object(panel.time, "monotonic", side_effect=(100, 100, 105, 135)), \
                 patch.object(panel.time, "sleep", side_effect=(None, None, InterruptedError)), \
                 self.assertLogs(level="WARNING"):
+            sampler.return_value.read.return_value = None
             with self.assertRaises(InterruptedError):
                 panel.sample()
             self.assertEqual(list(panel.HISTORY), readings)
