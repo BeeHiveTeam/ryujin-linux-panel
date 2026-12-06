@@ -310,6 +310,13 @@ button, input, select, summary, a { -webkit-tap-highlight-color: transparent; }
 .chart-grid.time-aligned canvas { height: clamp(150px, 13vw, 190px); }
 .peak-detail { margin: .9rem 0; padding: 1rem 1.4rem; }
 .peak-detail .toolbar { margin: 0 0 .45rem; }
+#peak-inspector { margin: .9rem 0; }
+.peak-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
+.peak-readout label { color: var(--secondary); }
+.peak-readout output { color: var(--accent); font-variant-numeric: tabular-nums; }
+.peak-scrubber { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .85rem; align-items: center; margin-top: .3rem; }
+.peak-scrubber input { width: 100%; min-height: 36px; margin: 0; }
+#peak-detail:not([hidden]):has(#peak-inspector:not([hidden])) + .chart-grid canvas { cursor: crosshair; }
 .peak-detail table { width: 100%; margin-top: .75rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .peak-detail caption { text-align: left; color: var(--secondary); font-weight: 600; }
 .peak-detail th, .peak-detail td { text-align: left; padding: .3rem .6rem .3rem 0; border-bottom: 1px solid var(--line-soft); }

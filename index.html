@@ -63,8 +63,18 @@
             </div>
             <p id="peak-window-status" class="muted" role="status"></p>
             <button type="button" id="retry-peak" hidden>Повторить загрузку</button>
+            <div id="peak-inspector" hidden>
+              <div class="peak-readout">
+                <label for="peak-sample">Время замера</label>
+                <output id="peak-sample-time" for="peak-sample" aria-live="off"></output>
+              </div>
+              <div class="peak-scrubber">
+                <input id="peak-sample" type="range" min="0" max="0" step="1" value="0">
+                <button type="button" id="reset-peak-sample">К пику</button>
+              </div>
+            </div>
             <table id="peak-snapshot" hidden>
-              <caption>В момент пика</caption>
+              <caption id="peak-sample-temperatures"></caption>
               <thead><tr><th scope="col">Канал</th><th scope="col">PWM</th><th scope="col">Обороты, об/мин</th></tr></thead>
               <tbody>
                 <tr><th scope="row">Помпа</th><td id="peak-pump-pwm"></td><td id="peak-pump-rpm"></td></tr>
@@ -477,6 +487,7 @@ const finite = Number.isFinite;
 let samples = [];
 let dayData = null, dayLoading = false, dayError = "", nextDayFetch = 0;
 let peakTime = null, peakData = null, peakError = "", peakLoading = false, peakRequest = 0;
+let peakSampleTime = null;
 const dailyPeriod = () => get("period").value === "86400";
 
 function markPeakButtons() {
@@ -486,13 +497,13 @@ function markPeakButtons() {
 }
 function clearPeak() {
   peakRequest++;
-  peakTime = null; peakData = null; peakError = ""; peakLoading = false;
+  peakTime = null; peakSampleTime = null; peakData = null; peakError = ""; peakLoading = false;
   markPeakButtons();
 }
 async function loadPeak(stamp, focus = true) {
   if (!dailyPeriod() || !finite(stamp)) return;
   const request = ++peakRequest;
-  if (peakTime !== stamp) peakData = null;
+  if (peakTime !== stamp) { peakData = null; peakSampleTime = stamp; }
   peakTime = stamp; peakError = ""; peakLoading = true;
   markPeakButtons(); draw();
   if (focus) {
@@ -511,7 +522,10 @@ async function loadPeak(stamp, focus = true) {
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (data.time !== stamp || !Array.isArray(data.samples) || !data.samples.some(row => row.time === stamp && finite(row.cpu))) throw new Error();
-    if (request === peakRequest) peakData = data;
+    if (request === peakRequest) {
+      peakData = data;
+      if (!data.samples.some(row => row.time === peakSampleTime)) peakSampleTime = stamp;
+    }
   } catch {
     if (request === peakRequest) peakError = "Не удалось обновить интервал пика.";
   } finally {
@@ -520,20 +534,36 @@ async function loadPeak(stamp, focus = true) {
 }
 const percentText = n => Number.isInteger(n) && n >= 0 && n <= 100 ? n + " %" : "—";
 const rpmText = n => finite(n) ? String(Math.round(n)) : "—";
+const degreesText = n => finite(n) ? temperatureFormat.format(n) + " °C" : "—";
 function drawSelectedPeak() {
   const visible = dailyPeriod() && peakTime !== null;
   get("peak-detail").hidden = !visible;
   if (!visible) return;
-  const row = peakData?.samples.find(s => s.time === peakTime);
+  const peak = peakData?.samples.find(s => s.time === peakTime);
   get("selected-peak-title").textContent = "Пик CPU · " + formatDay(peakTime) +
-    (row ? " · " + temperatureFormat.format(row.cpu) + " °C" : "");
-  const message = peakError || (row ?
-    "До 5 минут до и после пика. Пунктир отмечает один и тот же замер на трёх графиках." :
+    (peak ? " · " + degreesText(peak.cpu) : "");
+  const message = peakError || (peak ?
+    "Пунктир отмечает пик CPU. Ползунком или нажатием на график выберите ближайший замер. Сплошная линия покажет его на всех трёх графиках." :
     "Загружаю исходные замеры…");
   if (get("peak-window-status").textContent !== message) get("peak-window-status").textContent = message;
   get("retry-peak").hidden = !peakError;
-  get("peak-snapshot").hidden = !row;
-  if (!row) return;
+  get("peak-inspector").hidden = !peak;
+  get("peak-snapshot").hidden = !peak;
+  if (!peak) return;
+  const rows = peakData.samples;
+  const index = rows.findIndex(s => s.time === peakSampleTime);
+  const row = rows[index];
+  const delta = Math.round(row.time - peakTime);
+  const relative = delta === 0 ? "в момент пика" : Math.abs(delta) + (delta < 0 ? " с до пика" : " с после пика");
+  const timeLabel = formatTime(row.time) + " · " + relative;
+  const slider = get("peak-sample");
+  slider.max = String(rows.length - 1);
+  slider.value = String(index);
+  slider.disabled = rows.length === 1;
+  slider.setAttribute("aria-valuetext", timeLabel);
+  get("peak-sample-time").textContent = timeLabel;
+  get("reset-peak-sample").disabled = row.time === peakTime;
+  get("peak-sample-temperatures").textContent = "CPU " + degreesText(row.cpu) + " · Жидкость " + degreesText(row.liquid);
   for (const channel of ["pump", "internal", "radiator"]) {
     get("peak-" + channel + "-pwm").textContent = percentText(row[channel + "_pwm_pct"]);
   }
@@ -541,6 +571,28 @@ function drawSelectedPeak() {
   get("peak-internal-rpm").textContent = rpmText(row.internal);
   get("peak-radiator-rpm").textContent = [row.fan1, row.fan2, row.fan3, row.fan4].map(rpmText).join(" / ");
 }
+function selectPeakSample(time) {
+  if (!peakData || time === peakSampleTime) return;
+  peakSampleTime = time;
+  drawSelectedPeak();
+  drawHistoryPlots(peakData.samples, null, peakData);
+}
+get("peak-sample").oninput = event => {
+  const row = peakData?.samples[event.target.valueAsNumber];
+  if (row) selectPeakSample(row.time);
+};
+get("reset-peak-sample").onclick = () => { selectPeakSample(peakTime); get("peak-sample").focus(); };
+const chartLeft = 43, chartRightPadding = 14;
+get("history-charts").addEventListener("click", event => {
+  if (!peakData || event.target.tagName !== "CANVAS") return;
+  const box = event.target.getBoundingClientRect();
+  const plotWidth = box.width - chartLeft - chartRightPadding;
+  const distance = event.clientX - box.left - chartLeft;
+  if (plotWidth <= 0 || distance < 0 || distance > plotWidth) return;
+  const time = peakData.start + (distance / plotWidth) * (peakData.end - peakData.start);
+  const nearest = peakData.samples.reduce((a, b) => Math.abs(b.time - time) < Math.abs(a.time - time) ? b : a);
+  selectPeakSample(nearest.time);
+});
 get("leave-peak").onclick = () => { clearPeak(); draw(); get("period").focus(); };
 get("choose-peak").onclick = () => {
   get("day-peaks").open = true;
@@ -680,13 +732,14 @@ function plot(id, legendId, rows, lines, unit, day, detail) {
   const numbers = rows.flatMap(row => lines.flatMap(([key]) =>
     day ? [row.min[key], row.max[key]] : [row[key]])).filter(finite);
   const isPwm = unit === "%";
-  if (!numbers.length && !(isPwm && (rows.length || day || detail))) {
+  if (!numbers.length && !detail && !(isPwm && (rows.length || day))) {
     ctx.fillText("Нет данных", 12, 22); return;
   }
-  const top = 14, left = 43, right = width - 14, bottom = height - 23;
+  const top = 14, left = chartLeft, right = width - chartRightPadding, bottom = height - 23;
   const axis = detail || day;
   const newest = axis ? axis.end : rows.at(-1).time, oldest = axis ? axis.start : rows[0].time;
-  const lowest = isPwm ? 0 : Math.min(...numbers), highest = isPwm ? 100 : Math.max(...numbers);
+  const lowest = isPwm || !numbers.length ? 0 : Math.min(...numbers);
+  const highest = isPwm ? 100 : numbers.length ? Math.max(...numbers) : 0;
   let step = isPwm ? 25 : unit === "°C" ? 5 : 250;
   while (highest - lowest > 6 * step) step *= 2;
   const min = Math.floor(lowest / step) * step;
@@ -754,14 +807,23 @@ function plot(id, legendId, rows, lines, unit, day, detail) {
     }
   }
   if (detail) {
-    const marker = x(detail.time);
-    ctx.save(); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = "#edf4f2";
-    ctx.beginPath(); ctx.moveTo(marker, top); ctx.lineTo(marker, bottom); ctx.stroke(); ctx.restore();
+    const marker = (time, color, dash) => {
+      const markerX = x(time);
+      ctx.save(); ctx.setLineDash(dash); ctx.lineWidth = 1.5; ctx.strokeStyle = color;
+      ctx.beginPath(); ctx.moveTo(markerX, top); ctx.lineTo(markerX, bottom); ctx.stroke(); ctx.restore();
+    };
+    marker(detail.time, "#edf4f2", [4, 4]);
+    if (peakSampleTime !== detail.time) marker(peakSampleTime, "#73edc9", []);
   }
   if (!numbers.length) {
     ctx.textAlign = "left"; ctx.fillStyle = "#b6c5ca";
-    ctx.fillText("Нет замеров PWM", left + 6, top + 16);
+    ctx.fillText(isPwm ? "Нет замеров PWM" : "Нет данных", left + 6, top + 16);
   }
+}
+function drawHistoryPlots(rows, buckets, detail) {
+  plot("temperatures", "temp-legend", rows, series.slice(0, 2), "°C", buckets, detail);
+  plot("speeds", "rpm-legend", rows, series.slice(2), "об/мин", buckets, detail);
+  plot("pwm-history", "pwm-legend", rows, pwmSeries, "%", buckets, detail);
 }
 function draw() {
   const latest = samples.at(-1);
@@ -810,9 +872,7 @@ function draw() {
     formatTime(rows[0].time) + " – " + formatTime(rows.at(-1).time) + " · замеров: " + rows.length;
   if (!get("overview").hidden) {
     get("history-charts").classList.toggle("time-aligned", daily);
-    plot("temperatures", "temp-legend", chartRows, series.slice(0, 2), "°C", buckets, detail);
-    plot("speeds", "rpm-legend", chartRows, series.slice(2), "об/мин", buckets, detail);
-    plot("pwm-history", "pwm-legend", chartRows, pwmSeries, "%", buckets, detail);
+    drawHistoryPlots(chartRows, buckets, detail);
     const spans = buckets?.buckets.flatMap(b => Object.values(b.pwm_span || {}).map(s => s[0])) || [];
     const pwmNote = get("pwm-history-note");
     pwmNote.hidden = !daily || (zoom && !detail);
