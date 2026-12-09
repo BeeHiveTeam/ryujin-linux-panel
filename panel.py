@@ -11,6 +11,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl
+import lcd_power
 from telemetry import sensors
 from workload import WorkloadSampler
 from history_store import DAY, PWM_FIELDS, HistoryStore, default_path, finite_number
@@ -367,6 +368,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, body, content_type)
         elif self.path == "/api/hardware":
             self.reply_json(200, read_host())
+        elif self.path == "/api/lcd/power":
+            self.reply_json(*lcd_power.call_service("read"))
         elif self.path == "/api/openrgb":
             try:
                 devices = read_inventory()
@@ -444,6 +447,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply_json(200, result)
                 return
             elif self.path == "/api/lcd":
+                if value[0] == "off":
+                    self.reply_json(*lcd_power.call_service("off"))
+                    return
                 set_lcd(value[0], value[1])
             else:
                 set_aura(value)

@@ -151,8 +151,31 @@ class HTTPTests(unittest.TestCase):
 
     def test_valid_action_is_blocked(self):
         with patch.object(hardware.os, 'open') as opened:
-            self.assertEqual(self.request({'mode': 'off'}), 503)
+            self.assertEqual(self.request({'mode': 'clock'}), 503)
             opened.assert_not_called()
+
+    def test_only_explicit_same_origin_lcd_off_reaches_service(self):
+        with patch.object(panel.lcd_power, 'call_service', return_value=(200, {'profile': 'observed_off'})) as service:
+            self.assertEqual(self.request({'mode': 'off'}, 'https://example.com'), 403)
+            self.assertEqual(self.request({'mode': 'off', 'text': 'x'}), 400)
+            self.assertEqual(self.request({'mode': 'on'}), 400)
+            service.assert_not_called()
+            self.assertEqual(self.request({'mode': 'off'}), 200)
+            service.assert_called_once_with('off')
+
+    def test_lcd_power_read_checks_host_and_propagates_service_status(self):
+        with patch.object(panel.lcd_power, 'call_service', return_value=(503, {'profile': 'unknown'})) as service:
+            for host, code in [('foreign:28765', 403), ('127.0.0.1:28765', 503)]:
+                conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=3)
+                try:
+                    conn.request('GET', '/api/lcd/power', headers={'Host': host})
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, code)
+                    if code == 503:
+                        self.assertEqual(json.loads(response.read())['profile'], 'unknown')
+                finally:
+                    conn.close()
+            service.assert_called_once_with('read')
 
     def test_foreign_origin_rejected(self):
         self.assertEqual(self.request({'mode': 'off'}, 'https://example.com'), 403)

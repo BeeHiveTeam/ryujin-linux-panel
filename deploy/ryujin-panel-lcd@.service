@@ -1,0 +1,22 @@
+[Unit]
+Description=Ryujin II LCD power request
+
+[Service]
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/ryujin-panel-lcd/lcd_power.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+User=ryujin-lcd-agent
+SupplementaryGroups=ryujin-panel-lcd
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=char-hidraw rw
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RuntimeMaxSec=22

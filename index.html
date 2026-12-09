@@ -161,10 +161,22 @@
                 <div><dt>Радиатор 1</dt><dd id="lcd-fan1">—</dd></div>
               </dl>
             </div>
-            <figcaption class="preview-caption">Ryujin II · питание физического экрана не считывается</figcaption>
+            <figcaption class="preview-caption">Предпросмотр макета · 320 × 240</figcaption>
           </figure>
           <div class="lcd-settings card">
-            <h2>Настройки макета</h2>
+            <section aria-labelledby="lcd-power-title">
+              <h2 id="lcd-power-title">Питание дисплея</h2>
+              <p id="lcd-status" role="status">Ожидание данных контроллера…</p>
+              <p class="muted" id="lcd-read-time"></p>
+              <div class="controls">
+                <button id="lcd-off" type="button" disabled>Выключить LCD</button>
+                <button id="lcd-refresh" type="button">Обновить состояние</button>
+              </div>
+              <p class="muted" id="lcd-power-feedback" role="status"></p>
+              <p class="preview-caption">Контроллер сообщает настройки дисплея. Фактическое свечение можно проверить визуально.</p>
+            </section>
+            <section class="device-output" aria-labelledby="lcd-layout-title">
+            <h2 id="lcd-layout-title">Настройки макета</h2>
             <div class="controls mode-controls">
               <label for="animation">Режим</label>
               <select id="animation">
@@ -204,14 +216,7 @@
               <button id="reset-draft" type="button">Сбросить макет</button>
             </div>
             <p id="lcd-feedback" class="muted" role="status"></p>
-            <details class="device-output">
-              <summary>Физический дисплей · управление отключено</summary>
-              <p class="muted" id="lcd-status">Проверка USB-контроллера…</p>
-              <div class="controls">
-                <button id="lcd-apply" type="button" disabled>Применить к LCD</button>
-                <button id="lcd-off" type="button" disabled>Выключить LCD</button>
-              </div>
-            </details>
+            </section>
           </div>
         </div>
       </section>
@@ -964,7 +969,6 @@ async function refresh() {
     get("values").classList.add("stale");
     if (!retrying) {
       showPwm(null);
-      get("lcd-status").textContent = "Нет связи. Отображаются последние полученные данные.";
       get("lcd-device").textContent = "LCD · нет связи";
       get("aura-device").textContent = "Aura · нет связи";
     }
@@ -993,19 +997,6 @@ async function refresh() {
     lastUpdate.textContent = latest ? formatTime(latest.time) : "—";
     if (latest) lastUpdate.dateTime = new Date(latest.time * 1000).toISOString();
     else lastUpdate.removeAttribute("datetime");
-    const lcdStatus = get("lcd-status");
-    lcdStatus.classList.toggle("error", Boolean(data.lcd.error));
-    if (!data.lcd.detected) lcdStatus.textContent = "Контроллер дисплея Ryujin II не обнаружен";
-    else if (data.lcd.write_block_reason) lcdStatus.textContent = data.lcd.write_block_reason;
-    else if (data.lcd.error) lcdStatus.textContent = data.lcd.error;
-    else if (!data.lcd.writable) lcdStatus.textContent = data.lcd.detected ?
-      "Экран найден. Для управления требуется правило доступа udev." : "Экран Ryujin II не найден.";
-    else if (data.lcd.mode === "off") lcdStatus.textContent = "Контроллер подтвердил команду выключения LCD";
-    else if (data.lcd.mode === "monitor") lcdStatus.textContent = "На LCD передаются показания датчиков";
-    else if (data.lcd.mode === "clock") lcdStatus.textContent = "Режим часов сервера · обновление каждые 5 секунд";
-    else if (data.lcd.mode === "text") lcdStatus.textContent = "На контроллер отправлен текст";
-    else if (Number.isInteger(data.lcd.mode)) lcdStatus.textContent = "На LCD выбрана анимация " + (data.lcd.mode + 1);
-    else lcdStatus.textContent = "Контроллер Ryujin II готов · 0b05:1988";
     draw();
     previewScene();
   } catch (error) {
@@ -1016,6 +1007,50 @@ async function refresh() {
   setTimeout(refresh, 5000);
   refreshDay();
 }
+
+const lcdProfiles = {
+  default: "Исходный профиль дисплея.",
+  observed_off: "Настройки совпадают с показаниями после выключения LCD.",
+  off: "В настройках контроллера дисплей выключен.",
+  unknown: "Контроллер вернул неизвестный профиль. Выключение недоступно."
+};
+let lcdPowerBusy = false;
+async function updateLcdPower(action = "read") {
+  if (lcdPowerBusy || get("lcd").hidden || document.hidden) return;
+  const off = get("lcd-off"), refreshButton = get("lcd-refresh");
+  if (action === "off" && off.disabled) return;
+  const writing = action === "off";
+  lcdPowerBusy = true;
+  off.disabled = refreshButton.disabled = true;
+  if (writing) get("lcd-power-feedback").textContent = "Отправляем команду выключения…";
+  try {
+    const options = {signal: AbortSignal.timeout(30000), cache: "no-store"};
+    if (writing) Object.assign(options, {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({mode: "off"})});
+    const response = await fetch(writing ? "/api/lcd" : "/api/lcd/power", options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Служба LCD недоступна.");
+    if (!Object.hasOwn(lcdProfiles, data.profile) || !finite(data.checked_at)) {
+      throw new Error("Служба вернула неполные данные.");
+    }
+    get("lcd-status").textContent = lcdProfiles[data.profile];
+    get("lcd-read-time").textContent = "Прочитано в " + formatTime(data.checked_at) + " · " + data.firmware;
+    off.disabled = !(data.can_off === true && data.profile === "default");
+    if (writing) get("lcd-power-feedback").textContent = data.outcome === "already_off_profile"
+      ? "Профиль уже установлен. Повторная команда не понадобилась."
+      : "Команда отправлена один раз. Настройки повторно прочитаны.";
+  } catch (error) {
+    const message = error instanceof TypeError || error.name === "TimeoutError" ? "Нет связи со службой LCD." : error.message;
+    get("lcd-status").textContent = "Состояние не подтверждено. " + message;
+    get("lcd-read-time").textContent = "";
+    get("lcd-power-feedback").textContent = writing ? "Автоповтора нет. Обновите состояние перед следующей попыткой." : "";
+  } finally {
+    refreshButton.disabled = false;
+    lcdPowerBusy = false;
+  }
+}
+get("lcd-off").onclick = () => updateLcdPower("off");
+get("lcd-refresh").onclick = () => updateLcdPower();
 
 // Local-only media: no upload endpoint, no fetch, no hardware calls.
 let slides = [], currentSlide = 0, slideTimer = null, mediaGeneration = 0, importing = false;
@@ -1273,6 +1308,7 @@ function selectView(moveFocus = false) {
     window.scrollTo({top:0, behavior:"instant"});
   }
   if (current.id === "overview") { requestAnimationFrame(draw); refreshDay(); }
+  if (current.id === "lcd") updateLcdPower();
   refreshInventory();
 }
 get("skip-to-view").addEventListener("click", event => {
@@ -1282,6 +1318,8 @@ get("skip-to-view").addEventListener("click", event => {
 window.addEventListener("hashchange", () => selectView(true));
 document.addEventListener("visibilitychange", refreshInventory);
 document.addEventListener("visibilitychange", () => refreshDay());
+document.addEventListener("visibilitychange", () => updateLcdPower());
+setInterval(() => updateLcdPower(), 30000);
 setInterval(refreshInventory, 30000);
 try {
   const preference = localStorage.getItem("ryujin-history-period");
