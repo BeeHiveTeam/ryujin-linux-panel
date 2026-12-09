@@ -4,6 +4,7 @@ import http.client
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -172,7 +173,9 @@ class HTTPTests(unittest.TestCase):
                         self.assertEqual(response.getheader('Cache-Control'), 'no-store')
                         body = response.read()
                         if path == '/':
-                            self.assertIn(b'href="/panel.css"', body)
+                            self.assertIn(b'<style>', body)
+                            self.assertNotIn(b'href="/panel.css"', body)
+                            self.assertIn((Path(panel.__file__).parent / "panel.css").read_bytes(), body)
                         else:
                             self.assertIn(b'.app-shell', body)
                     finally:
@@ -203,12 +206,12 @@ class HTTPTests(unittest.TestCase):
                         conn.close()
 
     def test_panel_compresses_large_reads_only_when_accepted(self):
-        plain = (Path(panel.__file__).parent / "index.html").read_bytes()
+        plain = (Path(panel.__file__).parent / "panel.css").read_bytes()
         for encoding, gzip_expected in [("gzip, br", True), ("*", True), ("*;q=1, gzip;q=0", False), ("identity", False)]:
             with self.subTest(encoding=encoding):
                 conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
                 try:
-                    conn.request("GET", "/", headers={"Host": "127.0.0.1:28765", "Accept-Encoding": encoding})
+                    conn.request("GET", "/panel.css", headers={"Host": "127.0.0.1:28765", "Accept-Encoding": encoding})
                     response = conn.getresponse()
                     body = response.read()
                     self.assertEqual(response.status, 200)
@@ -218,6 +221,18 @@ class HTTPTests(unittest.TestCase):
                     self.assertEqual(gzip.decompress(body) if gzip_expected else body, plain)
                 finally:
                     conn.close()
+
+    def test_browser_can_use_a_preopened_channel_after_five_seconds(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        try:
+            conn.connect()
+            time.sleep(6)
+            conn.request("GET", "/", headers={"Host": "127.0.0.1:28765"})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertIn(b"<style>", response.read())
+        finally:
+            conn.close()
 
     def test_daily_archive_and_csv_use_saved_samples_only(self):
         with tempfile.TemporaryDirectory() as directory:

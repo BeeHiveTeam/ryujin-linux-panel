@@ -75,6 +75,7 @@ UI_FILES = {
     "/": (Path(__file__).with_name("index.html"), "text/html; charset=utf-8"),
     "/panel.css": (Path(__file__).with_name("panel.css"), "text/css; charset=utf-8"),
 }
+STYLESHEET_LINK = b'<link rel="stylesheet" href="/panel.css">'
 
 
 def archive_health(error=None):
@@ -286,7 +287,8 @@ def accepts_gzip(header):
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
-        self.connection.settimeout(5)
+        # A browser can open the SSH channel before it sends its first HTTP request.
+        self.connection.settimeout(20)
 
     def reply(self, code, body, content_type):
         compressible = self.command == "GET" and code == 200 and len(body) >= 1024
@@ -356,6 +358,9 @@ class Handler(BaseHTTPRequestHandler):
             path, content_type = UI_FILES[self.path]
             try:
                 body = path.read_bytes()
+                if self.path == "/":
+                    css = UI_FILES["/panel.css"][0].read_bytes()
+                    body = body.replace(STYLESHEET_LINK, b"<style>\n" + css + b"\n</style>", 1)
             except OSError:
                 self.send_error(503, "Panel asset unavailable")
                 return
@@ -408,6 +413,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        self.connection.settimeout(5)
         if self.path not in {"/api/aura", "/api/lcd", "/api/openrgb/zone", "/api/openrgb/direct"}:
             self.send_error(404)
             return
