@@ -1,4 +1,5 @@
 from datetime import datetime
+import gzip
 import json
 import logging
 import os
@@ -261,15 +262,44 @@ class BoundedHTTPServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+def accepts_gzip(header):
+    wildcard = False
+    for offer in header.lower().split(","):
+        coding, *parameters = offer.strip().split(";")
+        coding = coding.strip()
+        if coding not in ("gzip", "*"):
+            continue
+        allowed = True
+        for parameter in parameters:
+            name, _, value = parameter.partition("=")
+            if name.strip() == "q":
+                try:
+                    allowed = 0 < float(value) <= 1
+                except ValueError:
+                    allowed = False
+        if coding == "gzip":
+            return allowed
+        wildcard = allowed
+    return wildcard
+
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(5)
 
     def reply(self, code, body, content_type):
+        compressible = self.command == "GET" and code == 200 and len(body) >= 1024
+        compressed = compressible and accepts_gzip(self.headers.get("Accept-Encoding", ""))
+        if compressed:
+            body = gzip.compress(body, compresslevel=1, mtime=0)
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        if compressible:
+            self.send_header("Vary", "Accept-Encoding")
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -277,7 +307,40 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def reply_json(self, code, data):
-        self.reply(code, json.dumps(data).encode(), "application/json")
+        self.reply(code, json.dumps(data, separators=(",", ":")).encode(), "application/json")
+
+    def live_status(self, query):
+        cursor = None
+        if query:
+            try:
+                pairs = parse_qsl(query, strict_parsing=True, max_num_fields=1)
+                if len(pairs) != 1 or pairs[0][0] != "after":
+                    raise ValueError
+                cursor = float(pairs[0][1])
+                if not finite_number(cursor) or cursor < 0:
+                    raise ValueError
+            except ValueError:
+                self.reply_json(400, {"error": "Некорректное время последнего замера."})
+                return
+        with LOCK:
+            readings = list(HISTORY)
+            archive_error = ARCHIVE_ERROR
+            pwm_percent = CURRENT_PWM_PERCENT
+        oldest = readings[0]["time"] if readings else None
+        matched = None
+        if cursor is not None:
+            for index, row in enumerate(readings):
+                if row["time"] == cursor:
+                    matched = cursor
+                    readings = readings[index + 1:]
+                    break
+        with LCD_LOCK:
+            lcd_state = dict(LCD_STATE)
+        self.reply_json(200, {
+            "samples": readings, "after": matched, "oldest": oldest,
+            "pwm_percent": pwm_percent, "archive_error": archive_error,
+            "aura": device_status(AURA_ID), "lcd": {**device_status(LCD_ID), **lcd_state},
+        })
 
     def valid_host(self):
         hosts = self.headers.get_all("Host", [])
@@ -308,20 +371,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply_json(503, {"error": "Не удалось прочитать список OpenRGB. Обновите его ещё раз."})
             else:
                 self.reply_json(200, {"devices": devices})
-        elif self.path == "/api/status":
-            with LOCK:
-                readings = list(HISTORY)
-                archive_error = ARCHIVE_ERROR
-                pwm_percent = CURRENT_PWM_PERCENT
-            with LCD_LOCK:
-                lcd_state = dict(LCD_STATE)
-            self.reply_json(200, {
-                "samples": readings,
-                "pwm_percent": pwm_percent,
-                "archive_error": archive_error,
-                "aura": device_status(AURA_ID),
-                "lcd": {**device_status(LCD_ID), **lcd_state},
-            })
+        elif self.path.partition("?")[0] == "/api/status":
+            self.live_status(self.path.partition("?")[2])
         elif self.path in ("/api/history/24h", "/api/history/24h.csv"):
             csv_export = self.path.endswith(".csv")
             try:

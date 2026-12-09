@@ -161,7 +161,7 @@
                 <div><dt>Радиатор 1</dt><dd id="lcd-fan1">—</dd></div>
               </dl>
             </div>
-            <figcaption class="preview-caption">Ryujin II · формат 4:3</figcaption>
+            <figcaption class="preview-caption">Ryujin II · питание физического экрана не считывается</figcaption>
           </figure>
           <div class="lcd-settings card">
             <h2>Настройки макета</h2>
@@ -205,7 +205,7 @@
             </div>
             <p id="lcd-feedback" class="muted" role="status"></p>
             <details class="device-output">
-              <summary>Физический дисплей</summary>
+              <summary>Физический дисплей · управление отключено</summary>
               <p class="muted" id="lcd-status">Проверка USB-контроллера…</p>
               <div class="controls">
                 <button id="lcd-apply" type="button" disabled>Применить к LCD</button>
@@ -226,7 +226,7 @@
         </header>
         <div class="view-content">
           <div class="rgb-inventory">
-            <fieldset id="rgb-actions" aria-label="Управление зонами подсветки">
+            <fieldset id="rgb-actions" aria-label="Управление зонами подсветки" disabled>
               <div id="rgb-list"></div>
             </fieldset>
             <p class="muted" id="rgb-feedback" role="status"></p>
@@ -254,6 +254,7 @@ const pwmSeries = [
   ["radiator_pwm_pct", "Вентиляторы радиатора", "#ffb36a"],
 ];
 const get = id => document.getElementById(id);
+const readTimeoutMs = 15000;
 const kindNames = {motherboard:"Материнская плата", memory:"Оперативная память", cooler:"Система охлаждения"};
 function hardwareCard(kind, title, specs) {
   const card = document.createElement("article");
@@ -292,7 +293,7 @@ async function refreshHardware() {
   loadingHardware = true;
   const status = get("hardware-status"), list = get("hardware-list");
   try {
-    const response = await fetch("/api/hardware", {signal: AbortSignal.timeout(4500)});
+    const response = await fetch("/api/hardware", {signal: AbortSignal.timeout(readTimeoutMs)});
     if (!response.ok) throw new Error();
     const {board, memory, coolers} = await response.json();
     const cards = [hardwareCard("motherboard", board.name || "Модель не определена", [
@@ -320,12 +321,12 @@ async function refreshHardware() {
     list.replaceChildren(...cards);
     status.textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU");
   } catch {
-    list.replaceChildren();
-    status.textContent = "Нет связи с панелью. Повторю автоматически.";
+    status.textContent = list.childElementCount ? "Сведения об устройствах с последнего обновления. Повторяю запрос." :
+      "Не удалось получить сведения об устройствах. Повторяю запрос.";
   } finally { loadingHardware = false; }
 }
 const rgbDrafts = new Map();
-let rgbGeneration = 0, rgbReading = false, rgbWriting = false, rgbSignature = null;
+let rgbGeneration = 0, rgbReading = false, rgbWriting = false, rgbSignature = null, rgbReadAt = null;
 function rgbButton(label, accessible, action) {
   const b = document.createElement("button");
   b.type = "button";
@@ -359,7 +360,6 @@ async function setLighting(zone, color, deviceName) {
   } finally {
     rgbWriting = false;
     await refreshZones(true);
-    if (!rgbWriting) get("rgb-actions").disabled = false;
   }
 }
 function rgbCard(device) {
@@ -410,8 +410,9 @@ function rgbCard(device) {
     row.append(info);
     if (zone.target && device.direct) {
       row.dataset.target = zone.target;
-      const current = zone.color === "#000000" ? "выключено · #000000" : zone.color || "несколько цветов";
-      state.textContent = size + " · " + current;
+      const dark = zone.color === "#000000";
+      const current = dark ? "выключена (#000000)" : zone.color || "несколько цветов";
+      state.textContent = size + " · по данным OpenRGB · " + current;
       const picker = document.createElement("input");
       picker.type = "color";
       picker.setAttribute("aria-label", "Цвет · " + zone.name);
@@ -421,7 +422,8 @@ function rgbCard(device) {
       controls.className = "controls zone-controls";
       controls.append(picker,
         rgbButton("Применить", "Применить цвет · " + zone.name, () => setLighting(zone, picker.value, device.name)),
-        rgbButton("Выключить", "Выключить · " + zone.name, () => setLighting(zone, "#000000", device.name)));
+        rgbButton(dark ? "Повторить выключение" : "Выключить",
+          (dark ? "Повторить выключение · " : "Выключить · ") + zone.name, () => setLighting(zone, "#000000", device.name)));
       row.append(controls);
     }
     if (device.type === "motherboard" && !zone.target && zone.leds === 0 && zone.maximum > 0) headers.append(row);
@@ -446,7 +448,7 @@ async function refreshZones(force = false) {
   const button = get("rgb-refresh"), status = get("rgb-status"), list = get("rgb-list");
   button.disabled = true;
   try {
-    const response = await fetch("/api/openrgb", {signal: AbortSignal.timeout(5500)});
+    const response = await fetch("/api/openrgb", {signal: AbortSignal.timeout(readTimeoutMs)});
     const data = await response.json();
     if (generation !== rgbGeneration) return;
     if (!response.ok) throw new Error(data.error);
@@ -467,16 +469,18 @@ async function refreshZones(force = false) {
       }
       rgbSignature = signature;
     }
-    status.textContent = data.devices.length ? "OpenRGB подключён" : "OpenRGB подключён. Плата и память пока не обнаружены.";
+    rgbReadAt = Date.now() / 1000;
+    get("rgb-actions").disabled = false;
+    status.textContent = data.devices.length ? "OpenRGB · обновлено в " + formatTime(rgbReadAt) :
+      "OpenRGB подключён. Плата и память пока не обнаружены.";
     if (data.devices.length && !data.devices.some(device => device.type === "memory")) {
       status.textContent += " · Память не обнаружена";
     }
   } catch (error) {
     if (generation !== rgbGeneration) return;
-    rgbSignature = null;
-    list.replaceChildren();
-    status.textContent = error.name === "TimeoutError" ? "Время ожидания OpenRGB истекло." :
-      (error.message || "Не удалось загрузить список зон.");
+    get("rgb-actions").disabled = true;
+    status.textContent = rgbReadAt !== null ? "OpenRGB недоступен · последние данные в " + formatTime(rgbReadAt) :
+      (error.name === "TimeoutError" ? "Время ожидания OpenRGB истекло." : error.message || "Не удалось загрузить список зон.");
   } finally {
     if (generation === rgbGeneration) { button.disabled = false; rgbReading = false; }
   }
@@ -495,6 +499,8 @@ const formatTime = time => clockFormat.format(time * 1000);
 const formatDay = time => dayClock.format(time * 1000);
 const finite = Number.isFinite;
 let samples = [];
+let statusFailures = 0;
+let statusCursor = null;
 let dayData = null, dayLoading = false, dayError = "", nextDayFetch = 0;
 let peakTime = null, peakData = null, peakError = "", peakLoading = false, peakRequest = 0;
 let peakSampleTime = null;
@@ -522,7 +528,7 @@ async function loadPeak(stamp, focus = true) {
   }
   try {
     const response = await fetch("/api/history/peak?time=" + encodeURIComponent(stamp),
-      {signal: AbortSignal.timeout(8000)});
+      {signal: AbortSignal.timeout(readTimeoutMs)});
     if (request !== peakRequest) return;
     if (response.status === 404) {
       peakData = null;
@@ -704,7 +710,7 @@ async function refreshDay(force = false) {
       (!force && Date.now() < nextDayFetch)) return;
   dayLoading = true;
   try {
-    const response = await fetch("/api/history/24h", {signal: AbortSignal.timeout(10000)});
+    const response = await fetch("/api/history/24h", {signal: AbortSignal.timeout(readTimeoutMs)});
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (!Array.isArray(data.buckets) || !Array.isArray(data.peaks)) throw new Error();
@@ -942,11 +948,34 @@ function draw() {
   }
 }
 async function refresh() {
+  const url = statusCursor === null ? "/api/status" : "/api/status?after=" + encodeURIComponent(statusCursor);
+  let data;
   try {
-    const response = await fetch("/api/status", {signal: AbortSignal.timeout(4000)});
-    if (!response.ok) throw new Error();
-    const data = await response.json();
-    samples = data.samples;
+    const response = await fetch(url, {signal: AbortSignal.timeout(readTimeoutMs)});
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    data = await response.json();
+    if (!Array.isArray(data.samples) || !data.lcd || !data.aura) throw new Error("Invalid status response");
+  } catch {
+    statusFailures++;
+    const retrying = statusFailures === 1;
+    const status = get("status");
+    status.dataset.state = retrying ? "pending" : "offline";
+    status.textContent = retrying ? "Повторяю запрос…" : "Нет связи";
+    get("values").classList.add("stale");
+    if (!retrying) {
+      showPwm(null);
+      get("lcd-status").textContent = "Нет связи. Отображаются последние полученные данные.";
+      get("lcd-device").textContent = "LCD · нет связи";
+      get("aura-device").textContent = "Aura · нет связи";
+    }
+    setTimeout(refresh, retrying ? 1000 : 5000);
+    return;
+  }
+  statusFailures = 0;
+  try {
+    samples = statusCursor !== null && data.after === statusCursor && finite(data.oldest)
+      ? samples.filter(row => row.time >= data.oldest).concat(data.samples) : data.samples;
+    statusCursor = Object.hasOwn(data, "after") && samples.length ? samples.at(-1).time : null;
     get("archive-warning").hidden = !data.archive_error;
     get("lcd-device").textContent = data.lcd.detected ? "USB Ryujin II · обнаружен" : "USB Ryujin II · не найден";
     get("aura-device").textContent = data.aura.detected ? "USB Aura · обнаружен" : "USB Aura · не найден";
@@ -979,18 +1008,13 @@ async function refresh() {
     else lcdStatus.textContent = "Контроллер Ryujin II готов · 0b05:1988";
     draw();
     previewScene();
-  } catch {
-    showPwm(null);
-    get("values").classList.add("stale");
-    get("lcd-status").textContent = "Нет связи. Отображаются последние полученные данные.";
-    get("lcd-device").textContent = "LCD · нет связи";
-    get("aura-device").textContent = "Aura · нет связи";
-    const status = get("status");
-    status.dataset.state = "offline";
-    if (status.textContent !== "Нет связи") status.textContent = "Нет связи";
+  } catch (error) {
+    console.error("Panel rendering failed", error);
+    get("status").dataset.state = "pending";
+    get("status").textContent = "Ошибка отображения данных";
   }
-  refreshDay();
   setTimeout(refresh, 5000);
+  refreshDay();
 }
 
 // Local-only media: no upload endpoint, no fetch, no hardware calls.

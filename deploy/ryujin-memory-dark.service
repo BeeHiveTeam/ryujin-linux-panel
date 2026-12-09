@@ -1,0 +1,15 @@
+[Unit]
+Description=Restore black on the two Kingston Fury DDR5 DIMMs
+After=openrgb-sdk.service
+PartOf=openrgb-sdk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B %h/ryujin-panel/kingston_dark.py
+TimeoutStartSec=90
+RemainAfterExit=yes
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=openrgb-sdk.service

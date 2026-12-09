@@ -1,4 +1,5 @@
 """Safety regression tests. Never require or open physical USB devices."""
+import gzip
 import http.client
 import json
 import tempfile
@@ -176,6 +177,47 @@ class HTTPTests(unittest.TestCase):
                             self.assertIn(b'.app-shell', body)
                     finally:
                         conn.close()
+
+    def test_live_status_resumes_at_cursor_or_supplies_replacement_history(self):
+        readings = [{"time": 100.25, "cpu": 45}, {"time": 105.5, "cpu": 46}]
+        with patch.object(panel, "HISTORY", readings), patch.object(panel, "device_status", return_value={"detected": True}):
+            for url, code, after, rows in (
+                ("", 200, None, readings), ("?after=100.25", 200, 100.25, readings[1:]),
+                ("?after=105.5", 200, 105.5, []), ("?after=1", 200, None, readings),
+                ("?after=1000", 200, None, readings), ("?after=nan", 400, None, None),
+                ("?after=1&after=2", 400, None, None), ("?other=100", 400, None, None),
+            ):
+                with self.subTest(url=url):
+                    conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+                    try:
+                        conn.request("GET", "/api/status" + url, headers={"Host": "127.0.0.1:28765"})
+                        response = conn.getresponse()
+                        data = json.loads(response.read())
+                        self.assertEqual(response.status, code)
+                        if code == 200:
+                            self.assertEqual(data["after"], after)
+                            self.assertEqual(data["oldest"], 100.25)
+                            self.assertEqual(data["samples"], rows)
+                            self.assertTrue(data["lcd"]["detected"])
+                    finally:
+                        conn.close()
+
+    def test_panel_compresses_large_reads_only_when_accepted(self):
+        plain = (Path(panel.__file__).parent / "index.html").read_bytes()
+        for encoding, gzip_expected in [("gzip, br", True), ("*", True), ("*;q=1, gzip;q=0", False), ("identity", False)]:
+            with self.subTest(encoding=encoding):
+                conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+                try:
+                    conn.request("GET", "/", headers={"Host": "127.0.0.1:28765", "Accept-Encoding": encoding})
+                    response = conn.getresponse()
+                    body = response.read()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.getheader("Vary"), "Accept-Encoding")
+                    self.assertEqual(int(response.getheader("Content-Length")), len(body))
+                    self.assertEqual(response.getheader("Content-Encoding"), "gzip" if gzip_expected else None)
+                    self.assertEqual(gzip.decompress(body) if gzip_expected else body, plain)
+                finally:
+                    conn.close()
 
     def test_daily_archive_and_csv_use_saved_samples_only(self):
         with tempfile.TemporaryDirectory() as directory:
