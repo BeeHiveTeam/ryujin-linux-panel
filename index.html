@@ -169,11 +169,12 @@
               <p id="lcd-status" role="status">Ожидание данных контроллера…</p>
               <p class="muted" id="lcd-read-time"></p>
               <div class="controls">
+                <button id="lcd-on" type="button" disabled>Включить LCD</button>
                 <button id="lcd-off" type="button" disabled>Выключить LCD</button>
                 <button id="lcd-refresh" type="button">Обновить состояние</button>
               </div>
               <p class="muted" id="lcd-power-feedback" role="status"></p>
-              <p class="preview-caption">Контроллер сообщает настройки дисплея. Фактическое свечение можно проверить визуально.</p>
+              <p class="preview-caption">При включении выбирается стандартная заставка Ryujin II. Здесь отображаются настройки контроллера. Изображение можно проверить визуально.</p>
             </section>
             <section class="device-output" aria-labelledby="lcd-layout-title">
             <h2 id="lcd-layout-title">Настройки макета</h2>
@@ -1012,43 +1013,54 @@ const lcdProfiles = {
   default: "Исходный профиль дисплея.",
   observed_off: "Настройки совпадают с показаниями после выключения LCD.",
   off: "В настройках контроллера дисплей выключен.",
-  unknown: "Контроллер вернул неизвестный профиль. Выключение недоступно."
+  unknown: "Контроллер вернул неизвестный профиль. Управление дисплеем недоступно."
 };
 let lcdPowerBusy = false;
 async function updateLcdPower(action = "read") {
   if (lcdPowerBusy || get("lcd").hidden || document.hidden) return;
-  const off = get("lcd-off"), refreshButton = get("lcd-refresh");
-  if (action === "off" && off.disabled) return;
-  const writing = action === "off";
+  const on = get("lcd-on"), off = get("lcd-off"), refreshButton = get("lcd-refresh");
+  const actionButton = action === "on" ? on : action === "off" ? off : null;
+  if (action !== "read" && (!actionButton || actionButton.disabled)) return;
+  const writing = actionButton !== null;
   lcdPowerBusy = true;
-  off.disabled = refreshButton.disabled = true;
-  if (writing) get("lcd-power-feedback").textContent = "Отправляем команду выключения…";
+  on.disabled = off.disabled = refreshButton.disabled = true;
+  const feedback = get("lcd-power-feedback");
+  if (writing) feedback.textContent = action === "on" ? "Восстанавливаем стандартную заставку…" : "Отправляем команду выключения…";
   try {
     const options = {signal: AbortSignal.timeout(30000), cache: "no-store"};
     if (writing) Object.assign(options, {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({mode: "off"})});
+      body: JSON.stringify({mode: action})});
     const response = await fetch(writing ? "/api/lcd" : "/api/lcd/power", options);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Служба LCD недоступна.");
+    const partial = writing && action === "on" && !response.ok && data.outcome === "animation_unconfirmed";
+    if (!response.ok && !partial) throw new Error(data.error || "Служба LCD недоступна.");
     if (!Object.hasOwn(lcdProfiles, data.profile) || !finite(data.checked_at)) {
       throw new Error("Служба вернула неполные данные.");
     }
     get("lcd-status").textContent = lcdProfiles[data.profile];
     get("lcd-read-time").textContent = "Прочитано в " + formatTime(data.checked_at) + " · " + data.firmware;
     off.disabled = !(data.can_off === true && data.profile === "default");
-    if (writing) get("lcd-power-feedback").textContent = data.outcome === "already_off_profile"
-      ? "Профиль уже установлен. Повторная команда не понадобилась."
-      : "Команда отправлена один раз. Настройки повторно прочитаны.";
+    on.disabled = !(data.can_on === true && data.profile !== "unknown");
+    on.textContent = data.profile === "default" ? "Вернуть стандартную заставку" : "Включить LCD";
+    if (partial) {
+      feedback.textContent = "Контроллер не подтвердил выбор заставки. Чтобы повторить выбор, обновите состояние.";
+    } else if (writing && action === "on") {
+      feedback.textContent = "Контроллер подтвердил команды выбора стандартной заставки.";
+    } else if (writing) {
+      feedback.textContent = data.outcome === "already_off_profile" ? "Профиль уже установлен. Повторная команда не понадобилась."
+        : "Команда отправлена один раз. Настройки повторно прочитаны.";
+    }
   } catch (error) {
     const message = error instanceof TypeError || error.name === "TimeoutError" ? "Нет связи со службой LCD." : error.message;
     get("lcd-status").textContent = "Состояние не подтверждено. " + message;
     get("lcd-read-time").textContent = "";
-    get("lcd-power-feedback").textContent = writing ? "Автоповтора нет. Обновите состояние перед следующей попыткой." : "";
+    feedback.textContent = writing ? "Автоповтора нет. Обновите состояние перед следующей попыткой." : "";
   } finally {
     refreshButton.disabled = false;
     lcdPowerBusy = false;
   }
 }
+get("lcd-on").onclick = () => updateLcdPower("on");
 get("lcd-off").onclick = () => updateLcdPower("off");
 get("lcd-refresh").onclick = () => updateLcdPower();
 

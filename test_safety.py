@@ -31,7 +31,7 @@ class SafetyTests(unittest.TestCase):
 
     def test_invalid_modes_never_open_usb(self):
         with patch.object(panel, 'open_hid') as opened:
-            for mode in (True, False, -1, 3, [], {}, None, 'reboot'):
+            for mode in (True, False, -1, 3, [], {}, None, 'reboot', 'on'):
                 with self.assertRaises(ValueError):
                     panel.set_lcd(mode)
             opened.assert_not_called()
@@ -154,14 +154,20 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(self.request({'mode': 'clock'}), 503)
             opened.assert_not_called()
 
-    def test_only_explicit_same_origin_lcd_off_reaches_service(self):
+    def test_only_explicit_same_origin_lcd_power_requests_reach_service(self):
         with patch.object(panel.lcd_power, 'call_service', return_value=(200, {'profile': 'observed_off'})) as service:
             self.assertEqual(self.request({'mode': 'off'}, 'https://example.com'), 403)
             self.assertEqual(self.request({'mode': 'off', 'text': 'x'}), 400)
-            self.assertEqual(self.request({'mode': 'on'}), 400)
+            self.assertEqual(self.request({'mode': 'on'}, 'https://example.com'), 403)
+            self.assertEqual(self.request({'mode': 'on', 'animation': 0}), 400)
+            self.assertEqual(self.request({'mode': 'on', 'text': 'x'}), 400)
+            self.assertEqual(self.request({'mode': 'restore'}), 400)
             service.assert_not_called()
             self.assertEqual(self.request({'mode': 'off'}), 200)
             service.assert_called_once_with('off')
+            service.reset_mock()
+            self.assertEqual(self.request({'mode': 'on'}), 200)
+            service.assert_called_once_with('on')
 
     def test_lcd_power_read_checks_host_and_propagates_service_status(self):
         with patch.object(panel.lcd_power, 'call_service', return_value=(503, {'profile': 'unknown'})) as service:

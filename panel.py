@@ -447,8 +447,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply_json(200, result)
                 return
             elif self.path == "/api/lcd":
-                if value[0] == "off":
-                    self.reply_json(*lcd_power.call_service("off"))
+                if value[0] in ("on", "off"):
+                    self.reply_json(*lcd_power.call_service(value[0]))
                     return
                 set_lcd(value[0], value[1])
             else:

@@ -21,6 +21,9 @@ def parse_request(path, data):
             raise ValueError('Ожидается цвет в формате #RRGGBB')
         return data['target'], data.get('color')
     if path == '/api/lcd':
+        if data == {'mode': 'on'}:
+            # Power restoration belongs only to the scoped LCD service.
+            return 'on', None
         if set(data) == {'animation'}:
             mode, text = data['animation'], 'RYUJIN II'
             if type(mode) is not int:

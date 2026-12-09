@@ -16,6 +16,9 @@ DEFAULT = report('ec5c000064000064140000001e140000')
 DARK = report('ec5c000064000064000000001e140000')
 OFF = report('ec5c000064000164000000001e140000')
 SET = report('ec5c010064000164000000001e140000')
+WAKE = report('ec5c010064000064140000001e140000')
+PREPARE_STOCK = report('ec5d000114000005')
+SHOW_STOCK = report('ec51140000')
 FW = (bytes.fromhex('ec0200') + b'AURJ1-S750-0104').ljust(65, b'\0')
 READS = [report('ec82'), report('ecdc'), report('ecdc')]
 
@@ -60,6 +63,48 @@ class PowerTests(unittest.TestCase):
                 self.assertEqual(self.packets(), READS + [SET] + READS)
                 self.assertEqual(self.sensors.call_count, 2)
 
+    def test_on_restores_the_original_capture_before_selecting_stock_animation(self):
+        for before in (DARK, OFF):
+            with self.subTest(before=before.hex()):
+                self.write.reset_mock()
+                self.reply.side_effect = [FW, before, before, WAKE, FW, DEFAULT, DEFAULT, PREPARE_STOCK, SHOW_STOCK]
+                code, state = lcd.operate('on')
+                self.assertEqual((code, state['profile'], state['outcome']), (200, 'default', 'stock_animation_selected'))
+                self.assertEqual((state['set_attempts'], state['animation_packets_acked']), (1, 2))
+                self.assertIsNone(state['physical_power'])
+                self.assertEqual(self.packets(), READS + [WAKE] + READS + [PREPARE_STOCK, SHOW_STOCK])
+                self.assertEqual(WAKE[:2] + b'\x00' + WAKE[3:], DEFAULT)
+
+    def test_on_in_default_profile_only_selects_the_builtin_animation(self):
+        self.reply.side_effect = [FW, DEFAULT, DEFAULT, PREPARE_STOCK, SHOW_STOCK]
+        code, state = lcd.operate('on')
+        self.assertEqual((code, state['set_attempts'], state['animation_packets_acked']), (200, 0, 2))
+        self.assertEqual(self.packets(), READS + [PREPARE_STOCK, SHOW_STOCK])
+
+    def test_unconfirmed_wake_stops_before_selecting_animation(self):
+        for after in (DARK, DEFAULT[:-1] + b'\x01'):
+            self.write.reset_mock()
+            self.reply.side_effect = [FW, DARK, DARK, WAKE, FW, after, after]
+            code, state = lcd.operate('on')
+            self.assertEqual((code, state['can_on'], state['set_attempts']), (409, False, 1))
+            self.assertEqual(self.packets(), READS + [WAKE] + READS)
+
+    def test_failed_animation_reports_partial_completion_and_never_resends(self):
+        for count in (0, 1):
+            with self.subTest(acks=count):
+                self.write.reset_mock()
+                self.reply.side_effect = [FW, DARK, DARK, WAKE, FW, DEFAULT, DEFAULT] + [PREPARE_STOCK][:count] + [TimeoutError()]
+                code, state = lcd.operate('on')
+                self.assertEqual((code, state['outcome'], state['profile']), (503, 'animation_unconfirmed', 'default'))
+                self.assertEqual((state['animation_packets_attempted'], state['animation_packets_acked']), (count + 1, count))
+                self.assertEqual(self.packets(), READS + [WAKE] + READS + [PREPARE_STOCK, SHOW_STOCK][:count + 1])
+
+    def test_on_aborts_with_missing_telemetry(self):
+        self.reply.side_effect = [FW, DARK, DARK]
+        self.sensors.return_value = {}
+        self.assertEqual(lcd.operate('on')[0], 409)
+        self.assertEqual(self.packets(), READS)
+
     def test_missing_ack_followed_by_verified_get_has_no_retry(self):
         self.reply.side_effect = [FW, DEFAULT, DEFAULT, FW, DARK, DARK]
         self.ready.side_effect = [([7], [], [])] * 3 + [([], [], [])] + [([7], [], [])] * 3
@@ -91,12 +136,14 @@ class PowerTests(unittest.TestCase):
                                   ([FW, modified, modified], 409),
                                   ([FW, DARK, DEFAULT], 503),
                                   ([FW, DEFAULT[:-1], DEFAULT[:-1]], 503)):
-            with self.subTest(expected=expected, replies=replies):
-                self.write.reset_mock()
-                self.reply.side_effect = replies
-                code, state = lcd.operate('off')
-                self.assertEqual((code, state['can_off'], state['set_attempts']), (expected, False, 0))
-                self.assertNotIn(SET, self.packets())
+            for action in ('off', 'on'):
+                with self.subTest(expected=expected, replies=replies, action=action):
+                    self.write.reset_mock()
+                    self.reply.side_effect = replies
+                    code, state = lcd.operate(action)
+                    self.assertEqual((code, state['can_off'], state['can_on'], state['set_attempts']),
+                                     (expected, False, False, 0))
+                    self.assertTrue(all(packet in READS for packet in self.packets()))
 
     def test_missing_cooling_sample_and_busy_interface_never_write(self):
         self.reply.side_effect = [FW, DEFAULT, DEFAULT]
@@ -109,7 +156,7 @@ class PowerTests(unittest.TestCase):
         self.write.assert_not_called()
 
     def test_socket_protocol_has_no_arbitrary_actions(self):
-        for word in (b'on\n', b'restore\n', SET, b'off\nmore'):
+        for word in (b'on', b'on\nmore', b'restore\n', WAKE, SET, b'off\nmore'):
             reply = BytesIO()
             lcd.serve(BytesIO(word), reply)
             self.assertEqual(json.loads(reply.getvalue())['status'], 400)

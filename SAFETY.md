@@ -1,9 +1,11 @@
 # Ryujin panel safety review — 2026-11-15
 
 ## Current release
-The panel reads sensors through Linux hwmon. Its general HID transport blocks writes in `hardware.require_hardware_writes()`. The optional system socket provides the two operations `read` and `off` to the panel account. An unprivileged service has access to the Ryujin II LCD HID interface. No command in this service sets a fan or pump speed.
+The panel reads sensors through Linux hwmon. Its general HID transport blocks writes in `hardware.require_hardware_writes()`. The optional system socket provides `read`, `off` and `on` to the panel account. An unprivileged service has access to the Ryujin II LCD HID interface. No command in this service sets a fan or pump speed.
 
 For firmware `AURJ1-S750-0104`, the service obtains two matching 65-byte settings responses under an exclusive lock. An explicit off request can send one captured SET only from the exact reference profile, after reading cooling telemetry. It reads the firmware and settings again after the attempt, including when an ACK is lost. Changed standby fields, unsupported firmware and inconsistent responses block further writes. The observed post-off profile and the requested off profile are both idempotent. Settings readback cannot measure panel illumination.
+
+An explicit `on` request from either recognized off profile restores the exact pre-off settings with one EC5C SET. Two fresh GETs must then match the original settings. With the original profile present, the service selects firmware animation 0 using the two fixed display reports from the manual animation trial, waiting for each acknowledgement. Re-selecting the stock animation while already in the original power profile skips the power SET. An incomplete scene change is reported separately so the user can read the settings and retry explicitly. Opening the panel or starting the socket only permits reads until a control is used.
 
 Lighting uses a separate connection to the loopback OpenRGB SDK. A user action can set a solid color or black on one recognized motherboard or memory zone. The backend checks the controller identity, zone layout, LED count and per-LED Direct mode before writing and reads back the SDK state. A separate action can switch an eligible lighting controller into Direct mode. Refresh and startup only read inventory. The panel exposes no OpenRGB save, resize or full-device write operation. The Kingston Fury DDR5 driver writes its cached colors to all installed modules on a zone update. On first use these cached colors can differ from the physical factory effect.
 
@@ -26,7 +28,7 @@ Lighting uses a separate connection to the loopback OpenRGB SDK. A user action c
 - HTTP worker count and request reads were unbounded. Eight workers maximum, five-second socket timeout, 1024-byte JSON limit.
 
 ## Unverified hardware behavior
-The LCD ec 5c packet replaces multiple settings, including unknown fields. The dedicated service accepts only the captured profiles and exposes no arbitrary packet, scene or power-on operation. Direct HID Aura channel mapping still needs physical confirmation. SDK readback verifies the controller's cached colors. Visible output needs independent observation.
+The LCD ec 5c packet replaces multiple settings, including unknown fields. The dedicated service accepts only the captured profiles and the fixed stock animation. Direct HID Aura channel mapping still needs physical confirmation. SDK readback verifies the controller's cached colors. Visible output needs independent observation.
 
 ## Validation
 Run `python3 -m unittest discover -s . -p 'test_*.py'` from this directory. Tests use mocks/loopback, not physical USB. Syntax-check extracted UI JavaScript with Node. No host reboot is required. Future release must preserve the write block until protocol and physical behavior are validated; do not simply remove it to enable buttons.

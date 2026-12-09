@@ -1,7 +1,25 @@
 #!/bin/bash
-# Run once as the user of the web panel. The socket accepts only read and off.
+# Run as the panel user. The socket accepts read, off and stock-animation on.
 set -euo pipefail
 project=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+if [[ ${1:-} == --update-helper ]]; then
+    if (( EUID != 0 )); then
+        exec sudo -- /bin/bash "$project/deploy/enable-lcd-power.sh" --update-helper
+    fi
+    lib=/usr/local/lib/ryujin-panel-lcd
+    if [[ ! -f $lib/lcd_power.py || ! -f $lib/telemetry.py ]]; then
+        echo "For the first installation run this script without --update-helper." >&2
+        exit 1
+    fi
+    # Each socket request starts a new process. Atomic replacement also lets
+    # in-flight requests finish without restarting a unit or triggering udev.
+    tmp=$(mktemp "$lib/.lcd_power.XXXXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    install -o root -g root -m 0644 "$project/lcd_power.py" "$tmp"
+    mv -fT -- "$tmp" "$lib/lcd_power.py"
+    echo "LCD helper updated."
+    exit 0
+fi
 if (( EUID != 0 )); then
     exec sudo -- /bin/bash "$project/deploy/enable-lcd-power.sh" "$(id -un)"
 fi

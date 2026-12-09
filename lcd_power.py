@@ -1,4 +1,4 @@
-"""Ryujin II LCD power profiles captured on AURJ1-S750-0104. Only OFF has a setter."""
+"""Pinned Ryujin II LCD power settings and the built-in animation on AURJ1-S750-0104."""
 from contextlib import contextmanager
 import json
 import os
@@ -18,14 +18,19 @@ FIRMWARE = "AURJ1-S750-0104"
 FW_QUERY = bytes.fromhex("ec82")
 SETTINGS_QUERY = bytes.fromhex("ecdc")
 
-# GET snapshots and the single, byte-for-byte SET tested on this firmware.
-# In particular, keep the captured standby settings at offsets 12 and 13.
+# GET snapshots and fixed settings reports. SET_ON restores the pre-off
+# capture exactly apart from its SET marker. Keep both standby fields.
 DEFAULT = bytes.fromhex("ec5c000064000064140000001e140000").ljust(65, b"\0")
 OFF = bytes.fromhex("ec5c000064000164000000001e140000").ljust(65, b"\0")
 AFTER_OFF = bytes.fromhex("ec5c000064000064000000001e140000").ljust(65, b"\0")
 SET_OFF = bytes.fromhex("ec5c010064000164000000001e140000").ljust(65, b"\0")
+SET_ON = bytes.fromhex("ec5c010064000064140000001e140000").ljust(65, b"\0")
+# The same two display-only reports as the lcd-animation-1 trial: firmware
+# animation index 0. Keep this isolated service independent of the Aura driver.
+STOCK_ANIMATION = (bytes.fromhex("ec5d000114000005").ljust(65, b"\0"),
+                   bytes.fromhex("ec51140000").ljust(65, b"\0"))
 PROFILES = {DEFAULT: "default", OFF: "off", AFTER_OFF: "observed_off"}
-REQUESTS = {"read": b"read\n", "off": b"off\n"}
+REQUESTS = {"read": b"read\n", "off": b"off\n", "on": b"on\n"}
 
 
 def matches(interface):
@@ -90,7 +95,7 @@ def snapshot(fd):
     if len(first) != 65 or first != second:
         raise ValueError("Два чтения настроек LCD не дали стабильного полного ответа.")
     profile = PROFILES.get(first, "unknown")
-    return {"profile": profile, "can_off": profile != "unknown", "firmware": FIRMWARE,
+    return {"profile": profile, "can_off": profile != "unknown", "can_on": profile != "unknown", "firmware": FIRMWARE,
             "checked_at": time.time(), "byte6": first[6], "byte8": first[8]}
 
 
@@ -100,8 +105,31 @@ def cooling_ok():
         values["pump"] > 0 and 0 < values["liquid"] < 45 and 0 < values["cpu"] < 85)
 
 
+def change_power(fd, packet, result):
+    result.update(set_attempts=1, ack=False)
+    # A missing ACK or partial transfer never triggers another SET.
+    try:
+        if os.write(fd, packet) == len(packet):
+            result["ack"] = bool(wait_reply(fd, b"\xec\x5c", 1.5))
+    except OSError:
+        pass
+    time.sleep(0.6)
+    result.update(snapshot(fd))
+
+
+def select_stock_animation(fd, result):
+    result.update(animation_packets_attempted=0, animation_packets_acked=0)
+    for packet in STOCK_ANIMATION:
+        result["animation_packets_attempted"] += 1
+        if os.write(fd, packet) != len(packet):
+            raise OSError("Неполная передача команды заставки.")
+        if len(wait_reply(fd, packet[:2], 1.5)) != 65:
+            raise OSError("Неполное подтверждение команды заставки.")
+        result["animation_packets_acked"] += 1
+
+
 def operate(action):
-    result = {"set_attempts": 0, "can_off": False, "profile": "unknown", "physical_power": None}
+    result = {"set_attempts": 0, "can_off": False, "can_on": False, "profile": "unknown", "physical_power": None}
     try:
         if action not in REQUESTS:
             raise ValueError("Неизвестная операция LCD.")
@@ -109,32 +137,35 @@ def operate(action):
             result.update(snapshot(fd))
             if action == "read":
                 return 200, dict(result, outcome="read")
-            if result["profile"] in ("off", "observed_off"):
-                return 200, dict(result, outcome="already_off_profile")
-            if result["profile"] != "default":
+            if result["profile"] == "unknown":
                 return 409, dict(result, error="Настройки отличаются от проверенного профиля.")
+            if action == "off" and result["profile"] in ("off", "observed_off"):
+                return 200, dict(result, outcome="already_off_profile")
             if not cooling_ok():
-                return 409, dict(result, can_off=False, error="Показания охлаждения вне диапазона исходного испытания.")
-            result.update(set_attempts=1, ack=False)
-            # A short write, missing ACK or disconnect never triggers a second SET.
+                return 409, dict(result, can_off=False, can_on=False, error="Показания охлаждения вне диапазона исходного испытания.")
+            if action == "off" or result["profile"] != "default":
+                change_power(fd, SET_OFF if action == "off" else SET_ON, result)
+                expected = ("off", "observed_off") if action == "off" else ("default",)
+                if not cooling_ok():
+                    return 503, dict(result, can_off=False, can_on=False, error="Проверьте телеметрию охлаждения после команды.")
+                if result["profile"] not in expected:
+                    return 409, dict(result, can_off=False, can_on=False, error="Контроллер не подтвердил запрошенный профиль питания.")
+            if action == "off":
+                return 200, dict(result, outcome="off_profile_read")
+            # Power settings alone cannot tell which scene is playing. The
+            # explicit on action selects firmware animation 0 after readback.
             try:
-                if os.write(fd, SET_OFF) == len(SET_OFF):
-                    result["ack"] = bool(wait_reply(fd, b"\xec\x5c", 1.5))
+                select_stock_animation(fd, result)
             except OSError:
-                pass
-            time.sleep(0.6)
-            result.update(snapshot(fd))
-            if not cooling_ok():
-                return 503, dict(result, can_off=False, error="Проверьте телеметрию охлаждения после команды.")
-            if result["profile"] not in ("off", "observed_off"):
-                return 409, dict(result, can_off=False, error="Контроллер не подтвердил профиль выключения.")
-            return 200, dict(result, outcome="off_profile_read")
+                return 503, dict(result, can_off=False, can_on=False, outcome="animation_unconfirmed",
+                                 error="Исходный профиль питания прочитан. Выбор заставки не подтверждён.")
+            return 200, dict(result, outcome="stock_animation_selected")
     except BlockingIOError:
         message = "Интерфейс LCD занят. Обновите показания."
     except (OSError, ValueError) as error:
         message = str(error)
     # Never present a pre-SET snapshot as the current state after a failed read.
-    return 503, {"profile": "unknown", "can_off": False, "physical_power": None,
+    return 503, {"profile": "unknown", "can_off": False, "can_on": False, "physical_power": None,
                  "set_attempts": result["set_attempts"], "error": message}
 
 
@@ -163,7 +194,7 @@ def call_service(action):
             raise ValueError("Некорректный формат ответа службы LCD.")
         return answer["status"], answer["data"]
     except (OSError, ValueError):
-        return 503, {"can_off": False, "profile": "unknown", "physical_power": None,
+        return 503, {"can_off": False, "can_on": False, "profile": "unknown", "physical_power": None,
                      "error": "Нет ответа от локальной службы LCD. Обновите состояние."}
 
 
