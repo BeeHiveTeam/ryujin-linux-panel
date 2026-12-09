@@ -192,7 +192,8 @@ class HTTPTests(unittest.TestCase):
     def test_dashboard_and_stylesheet_load_on_both_tunnel_ports(self):
         for port in (18765, 28765):
             with self.subTest(port=port):
-                for path, mime in [('/', 'text/html'), ('/panel.css', 'text/css')]:
+                for path, mime in [('/', 'text/html'), ('/?lang=en', 'text/html'), ('/?lang=ru', 'text/html'),
+                                   ('/panel.css', 'text/css'), ('/i18n.js', 'text/javascript')]:
                     conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=3)
                     try:
                         conn.request('GET', path, headers={'Host': f'127.0.0.1:{port}'})
@@ -201,12 +202,16 @@ class HTTPTests(unittest.TestCase):
                         self.assertEqual(response.headers.get_content_type(), mime)
                         self.assertEqual(response.getheader('Cache-Control'), 'no-store')
                         body = response.read()
-                        if path == '/':
+                        if mime == 'text/html':
                             self.assertIn(b'<style>', body)
                             self.assertNotIn(b'href="/panel.css"', body)
                             self.assertIn((Path(panel.__file__).parent / "panel.css").read_bytes(), body)
-                        else:
+                            self.assertNotIn(b'src="/i18n.js"', body)
+                            self.assertIn((Path(panel.__file__).parent / "i18n.js").read_bytes(), body)
+                        elif mime == 'text/css':
                             self.assertIn(b'.app-shell', body)
+                        else:
+                            self.assertIn(b'const panelLanguage', body)
                     finally:
                         conn.close()
 

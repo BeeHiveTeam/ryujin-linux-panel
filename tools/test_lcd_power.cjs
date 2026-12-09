@@ -1,13 +1,12 @@
 const assert = require("node:assert/strict");
-const {readFileSync} = require("node:fs");
-const path = require("node:path");
+const {uiAsset} = require("./ui_fixture.cjs");
 const test = require("node:test");
 const {chromium} = require("playwright-core");
 
 test("Only explicit clicks switch LCD power and restore the stock animation", async t => {
   const browser = await chromium.launch({channel: "chrome", headless: true});
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({locale: "ru-RU"});
   const origin = "http://ryujin-panel.test:28765";
   const requests = [], faults = [];
   let profile = "default", unavailable = false, failScene = false;
@@ -17,11 +16,8 @@ test("Only explicit clicks switch LCD power and restore the stock animation", as
   await page.route("**/*", async route => {
     const url = new URL(route.request().url()), method = route.request().method();
     assert.equal(url.origin, origin);
-    if (url.pathname === "/" || url.pathname === "/panel.css") {
-      const html = url.pathname === "/";
-      return route.fulfill({contentType: html ? "text/html; charset=utf-8" : "text/css",
-        body: readFileSync(path.join(__dirname, "..", html ? "index.html" : "panel.css"))});
-    }
+    const asset = uiAsset(url.pathname);
+    if (asset) return route.fulfill(asset);
     if (url.pathname === "/api/status") return route.fulfill({json: {samples: [], lcd: {}, aura: {}}});
     if (url.pathname === "/api/lcd/power") {
       requests.push(method);

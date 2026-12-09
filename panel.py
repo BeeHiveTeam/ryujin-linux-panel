@@ -75,8 +75,10 @@ def send_custom(fd, mode):
 UI_FILES = {
     "/": (Path(__file__).with_name("index.html"), "text/html; charset=utf-8"),
     "/panel.css": (Path(__file__).with_name("panel.css"), "text/css; charset=utf-8"),
+    "/i18n.js": (Path(__file__).with_name("i18n.js"), "text/javascript; charset=utf-8"),
 }
 STYLESHEET_LINK = b'<link rel="stylesheet" href="/panel.css">'
+LANGUAGE_SCRIPT = b'<script src="/i18n.js"></script>'
 
 
 def archive_health(error=None):
@@ -355,13 +357,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid_host():
             self.send_error(403)
-        elif self.path in UI_FILES:
-            path, content_type = UI_FILES[self.path]
+        elif self.path in UI_FILES or self.path in ("/?lang=en", "/?lang=ru"):
+            asset = self.path.partition("?")[0]
+            path, content_type = UI_FILES[asset]
             try:
                 body = path.read_bytes()
-                if self.path == "/":
+                if asset == "/":
                     css = UI_FILES["/panel.css"][0].read_bytes()
                     body = body.replace(STYLESHEET_LINK, b"<style>\n" + css + b"\n</style>", 1)
+                    messages = UI_FILES["/i18n.js"][0].read_bytes()
+                    body = body.replace(LANGUAGE_SCRIPT, b"<script>\n" + messages + b"\n</script>", 1)
             except OSError:
                 self.send_error(503, "Panel asset unavailable")
                 return

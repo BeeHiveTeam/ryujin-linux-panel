@@ -1,11 +1,9 @@
 // Browser regression for the archive inspector. Every request is fulfilled by a fixture.
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const path = require("node:path");
+const {uiAsset} = require("./ui_fixture.cjs");
 const test = require("node:test");
 const { chromium } = require("playwright-core");
 
-const root = path.resolve(__dirname, "..");
 const origin = "http://127.0.0.1:18765";
 const peak = 1796514779, secondPeak = peak - 3600;
 const row = (offset, cpu, pwm) => ({
@@ -25,7 +23,7 @@ for (const width of [390, 1366]) {
   test("Archived samples, " + width + " px", async t => {
     const browser = await chromium.launch({channel: "chrome", headless: true});
     t.after(() => browser.close());
-    const page = await browser.newPage({viewport: {width, height: 900}, timezoneId: "Europe/Moscow"});
+    const page = await browser.newPage({viewport: {width, height: 900}, timezoneId: "Europe/Moscow", locale: "ru-RU"});
     const faults = [], methods = new Set();
     page.on("pageerror", e => faults.push(e.message));
     let rows = [row(-35, 44, null), row(-5, 65, 0), row(0, 86, 100), row(5, 75, 96)];
@@ -34,11 +32,8 @@ for (const width of [390, 1366]) {
       const request = route.request(), url = new URL(request.url());
       methods.add(request.method());
       if (url.origin !== origin || request.method() !== "GET") return route.abort();
-      if (url.pathname === "/" || url.pathname === "/panel.css") {
-        const html = url.pathname === "/";
-        return route.fulfill({contentType: html ? "text/html; charset=utf-8" : "text/css",
-          body: readFileSync(path.join(root, html ? "index.html" : "panel.css"))});
-      }
+      const asset = uiAsset(url.pathname);
+      if (asset) return route.fulfill(asset);
       if (url.pathname === "/api/status") return route.fulfill({json: {samples: rows, lcd: {}, aura: {}}});
       if (url.pathname === "/api/history/24h") {
         const peaks = [row(0, 86, 100), other];

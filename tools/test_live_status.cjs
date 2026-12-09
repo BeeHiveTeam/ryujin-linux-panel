@@ -1,15 +1,13 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const path = require("node:path");
+const {uiAsset} = require("./ui_fixture.cjs");
 const test = require("node:test");
 const { chromium } = require("playwright-core");
 
 test("Slow telemetry, lost connection, recovery and last known RGB state", {timeout: 55000}, async t => {
   const browser = await chromium.launch({channel: "chrome", headless: true});
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({locale: "ru-RU"});
   const origin = "http://127.0.0.1:28765";
-  const root = path.resolve(__dirname, "..");
   const first = Math.floor(Date.now() / 1000), next = first + 5, reset = first + 20;
   const cursors = [], faults = [], writes = [];
   let zonesUnavailable = false;
@@ -22,11 +20,8 @@ test("Slow telemetry, lost connection, recovery and last known RGB state", {time
       writes.push(route.request().method() + " " + url.pathname);
       return route.abort();
     }
-    if (url.pathname === "/" || url.pathname === "/panel.css") {
-      const html = url.pathname === "/";
-      return route.fulfill({contentType:html ? "text/html; charset=utf-8" : "text/css",
-        body:readFileSync(path.join(root, html ? "index.html" : "panel.css"))});
-    }
+    const asset = uiAsset(url.pathname);
+    if (asset) return route.fulfill(asset);
     if (url.pathname === "/api/openrgb") return zonesUnavailable ? route.abort("failed") :
       route.fulfill({json:{devices:[memory]}});
     if (url.pathname !== "/api/status") return route.fulfill({status:404});

@@ -1,84 +1,59 @@
 # Ryujin Linux Panel
 
-Локальная веб-панель для Linux показывает датчики ASUS ROG Ryujin II, управляет подсветкой платы и памяти через OpenRGB и позволяет готовить изображения для LCD в браузере. Независимый прототип BeeHiveTeam.
+[Русский](README.ru.md)
 
-## Текущее состояние
+A local web panel for the ASUS ROG Ryujin II 360 on Linux. See what the cooling system was doing when the CPU temperature peaked, control individual lighting zones through OpenRGB, and switch the Ryujin display off or restore its stock animation. Fan and pump speeds are read-only.
 
-- Температуры CPU и жидкости, обороты помпы и вентиляторов: чтение Linux hwmon, графики и экспорт CSV.
-- В «Обзоре» рядом с оборотами отображается текущий PWM помпы и встроенного вентилятора. Общий PWM внешнего контроллера показан над оборотами вентиляторов радиатора. Панель читает `pwm1`, `pwm2` и `pwm3` драйвера `rog_ryujin` и переводит шкалу 0–255 в целые проценты. Прочерк означает, что свежего значения нет. [Документация драйвера Linux](https://docs.kernel.org/hwmon/asus_rog_ryujin.html#sysfs-entries)
-- Раздел «Оборудование» автоматически показывает плату, установленные DIMM, USB-системы жидкостного охлаждения и их датчики. Сводка и зоны подсветки обновляются каждые 30 секунд на открытой вкладке и сразу при возвращении к ней.
-- В разделе «Подсветка» можно изменить цвет встроенной зоны платы и каждой зоны памяти, а также выключить выбранную зону. Панель показывает её название, число LED и цвет, который сообщает локальный OpenRGB.
-- Предпросмотр изображений, GIF и слайд-шоу. Медиа сохраняются в IndexedDB браузера, настройки — в локальном хранилище. Лимиты: 10 МиБ на файл, 30 МиБ на библиотеку.
-- При отсутствии датчика значение недоступно: показания не подменяются демонстрационными.
-- Низкоуровневая запись в USB HID из веб-панели заблокирована в `hardware.py`. Для подсветки панель обращается к локальной службе OpenRGB.
-- В разделе «Экран LCD» можно прочитать настройки физического дисплея Ryujin II 360, выключить его или включить со стандартной заставкой. Поддерживается прошивка `AURJ1-S750-0104`. Изображения и слайд-шоу доступны в предпросмотре.
-- Управление помпой и вентиляторами не реализовано. Универсальная поддержка плат, RGB-памяти и всех моделей Ryujin не заявляется.
+## Quick start
 
-## Запуск
-
-Нужны Linux и Python 3.10+. Панель использует стандартную библиотеку. Модель платы берётся из DMI, модули памяти — из кэша systemd-udev, устройства и привязка датчиков — из sysfs. Драйвер hwmon предоставляет текущие показания. Графики главного экрана используют каналы Ryujin II и CPU AMD, а раздел оборудования показывает каналы каждого обнаруженного USB-охладителя.
+On the Linux host, run the following as your regular user. The monitoring panel uses Python 3.10 or later and its standard library.
 
 ```sh
-git clone git@github.com:BeeHiveTeam/ryujin-linux-panel.git ~/ryujin-panel
+git clone https://github.com/BeeHiveTeam/ryujin-linux-panel.git ~/ryujin-panel
 cd ~/ryujin-panel
 python3 panel.py
 ```
 
-Открыть `http://127.0.0.1:18765`. Сервер слушает только loopback. Не запускайте панель от root и не публикуйте порт в Интернет: встроенной системы учётных записей нет.
+Open [the panel on this computer](http://127.0.0.1:18765/). Use the language selector in the top bar to switch between **English** and **Русский**. On a first visit the panel uses a supported browser language and falls back to English. It remembers your choice in this browser. You can also bookmark a specific section and language, for example `/?lang=en#lcd`.
 
-При открытии панели виден «Обзор» с текущими показаниями и графиками. Через верхнее меню можно перейти к оборудованию, редактору LCD или подсветке. Раздел сохраняется в ссылке при обновлении страницы. Например, `/#aura` открывает управление зонами, а `/#lcd` — предпросмотр дисплея.
-
-В «Обзоре» выберите период **24 часа** или откройте `/#history-day`. Температуры, обороты и PWM показаны на общей шкале времени. На суточных графиках каждая полоса показывает минимум и максимум за пять минут. Промежутки без замеров остаются пустыми.
-
-Нажмите **«Выбрать пик CPU»** и выберите время в списке. Доступны десять самых высоких всплесков (рост с последующим снижением, интервал от пяти минут), максимумы по часам и часовые максимумы среди замеров с PWM. Откроются исходные измерения за пять минут до и после пика. Для недавнего пика следующие замеры добавляются по мере сбора.
-
-Чтобы сравнить показания до и после пика, нажмите на любой из трёх графиков или передвиньте ползунок **«Время замера»**. Стрелки на клавиатуре перемещают его на одну запись. Над таблицей видны время, температуры CPU и жидкости, а в таблице — PWM и обороты за тот же момент. На всех графиках пунктир отмечает пик, сплошная линия — выбранный замер. Кнопка **«К пику»** возвращает к исходной записи.
-
-В разделе **«Что нагружало CPU»** видны процессы и виртуальные машины за интервал, который заканчивается выбранным замером. Время над списками задаёт обе границы. Все доли рассчитаны от полной мощности сервера. Гостевой код уже входит в общую загрузку и в CPU процесса ВМ. В списках отдельно показаны до восьми самых активных обычных процессов и до восьми видимых ВМ, с PID и владельцем. Для QEMU используется имя гостя из `-name`, если оно доступно. Источники и смысл счётчиков описаны в [документации Linux о процессах](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html) и [документации о суммарном CPU](https://man7.org/linux/man-pages/man5/proc_stat.5.html).
-
-Чтобы сразу найти замер с детализацией, в списке пиков выберите **«Часовые максимумы с записью нагрузки»**. До начала сбора, при первом измерении после перезапуска и после длительного пропуска детализация отсутствует. Учёт ведётся на хосте по счётчикам видимых процессов со всеми их потоками. Если доступны родительский процесс и имя службы systemd или короткий ID Docker, они показаны рядом с PID. Это помогает определить принадлежность процессов с общим именем `exe`. Процесс, завершившийся между двумя измерениями, может остаться без атрибуции. Счётчики задач и общая загрузка хоста обновляются независимо. Команды внутри гостевой ОС хосту не видны. Аргументы запуска и переменные окружения не сохраняются.
-
-CSV за сутки и CSV выбранного интервала содержат температуры, обороты и три канала PWM в процентах с шагом около пяти секунд и временем UTC. Записи, сделанные до появления истории PWM, сохраняют свои температуры и обороты. Для отсутствующего PWM интерфейс показывает прочерк, а в CSV поле остаётся пустым.
-
-История хранится на сервере в `$XDG_STATE_HOME/ryujin-panel/telemetry.sqlite3`, по умолчанию в `~/.local/state/ryujin-panel/telemetry.sqlite3`. Служба сохраняет каждый замер отдельной транзакцией SQLite и при записи удаляет данные старше 24 часов. После перезапуска графики читают тот же архив. Показания собираются и при закрытом браузере.
-
-Для удалённого просмотра выполните на ноутбуке, заменив `USER@HOST` своим SSH-подключением:
+The HTTP server listens on loopback. For a remote Linux host, run this command on your laptop, replacing `USER@HOST` with your SSH destination. Keep the SSH session open, then open the same local address in your browser.
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -L 127.0.0.1:18765:127.0.0.1:18765 USER@HOST
 ```
 
-Если на ноутбуке порт 18765 занят, укажите локальный порт 28765 и назначение `127.0.0.1:18765`. В MobaXterm это **Tunneling → Local port forwarding**. Сохраните туннель, запустите его кнопкой ▶ и откройте `http://127.0.0.1:28765/#aura`. Адрес и порт справа относятся к серверу. Серверная служба продолжает слушать на 18765. Браузер считает новый локальный порт отдельным сайтом, поэтому у предпросмотра будет своя библиотека.
+If port 18765 is busy on the laptop, use `-L 127.0.0.1:28765:127.0.0.1:18765` and open [the alternate local address](http://127.0.0.1:28765/). SSH provides access control for remote use. The web panel itself has no login.
 
-Затем откройте тот же локальный адрес. Медиабиблиотека сохраняется в профиле браузера для этого адреса. Очистка данных сайта удаляет её из этого профиля. История температур, оборотов и PWM за последние 24 часа хранится на сервере в SQLite и доступна после перезапуска панели. По умолчанию файл находится в `~/.local/state/ryujin-panel/telemetry.sqlite3`.
+## Monitoring and hardware
 
-При открытии браузер получает историю недавних замеров, затем запрашивает новые. Если связь прервалась надолго, сервер снова присылает доступную историю целиком. Во время повторного запроса на экране остаются последние показания и время их получения.
+| Section | What you can do |
+| --- | --- |
+| Overview | Read CPU and coolant temperatures, pump and fan RPM, and the reported PWM duty cycles. Select a CPU peak to inspect the original samples and recorded process and VM activity. Export an interval or a full day as CSV. |
+| Hardware | View the board, memory modules, detected USB coolers, their drivers and the sensor channels Linux actually exposes. |
+| LCD display | Read the Ryujin II power profile, turn the screen off or request the built-in animation. Prepare images, GIFs and slideshows in a browser preview. |
+| Lighting | Set a solid color or turn off a populated motherboard or memory zone when the local OpenRGB controller supports Direct mode. |
 
-## Питание дисплея Ryujin II
+The reference system runs Ubuntu 24.04 with the `rog_ryujin` and `k10temp` hwmon drivers. Other systems may expose a different set of readings. A dash means no reading was available. USB identification can recognize a cooler even when the kernel exposes no measurements. [Hardware inventory](ACTIVATION.md) · [Linux Ryujin hwmon driver](https://docs.kernel.org/hwmon/asus_rog_ryujin.html)
 
-Из каталога проекта запустите в терминале пользователя панели:
+The panel samples about every five seconds and keeps 24 hours of history in `$XDG_STATE_HOME/ryujin-panel/telemetry.sqlite3`, normally `~/.local/state/ryujin-panel/telemetry.sqlite3`. Recording continues while the service runs, including with the browser closed. Select **24 hours → Choose a CPU peak** to see temperatures, RPM, PWM and up to eight processes and eight visible VMs for an interval. CPU shares use the host’s total logical CPU capacity. A process may exit between samples. Chart times are local and CSV timestamps use UTC.
+
+## LCD power and previews
+
+For physical power controls on the Ryujin II with firmware `AURJ1-S750-0104`, install the optional system socket once from the project directory. The installer uses sudo. The web panel runs under your regular account.
 
 ```sh
 bash deploy/enable-lcd-power.sh
 ```
 
-Для установки потребуется sudo. Скрипт создаёт локальный сокет systemd с автозапуском и выдаёт отдельной службе доступ к HID-интерфейсу 01 устройства `0b05:1988`. Веб-панель работает под обычной учётной записью. Если сокет уже установлен и обновился только код службы LCD, выполните `bash deploy/enable-lcd-power.sh --update-helper`. Эта команда атомарно заменяет файл службы. Следующий запрос использует обновление.
+In **LCD display → Display power**, the panel reads the controller on entry, every 30 seconds while visible, and on **Refresh state**. **Turn LCD off** sends the fixed off command from the recognized original profile. **Turn LCD on** restores the saved power settings, verifies them with two reads and selects the first built-in animation. With the original power settings already present, **Restore stock animation** sends only the animation selection. An unknown profile disables the controls. The reported state reflects the controller settings. Actual illumination and the image on the physical display require visual confirmation. To update the helper code in an existing installation, run `bash deploy/enable-lcd-power.sh --update-helper`.
 
-Откройте «Экран LCD» → «Питание дисплея». В этом разделе панель читает настройки при открытии, раз в 30 секунд на видимой странице и по кнопке «Обновить состояние». Рядом со статусом отображается время чтения. Изменения требуют нажатия кнопки управления. Служба сверяет прошивку и дважды читает настройки перед каждой операцией.
+Images and GIFs in the layout editor stay in this browser’s IndexedDB. A slideshow supports up to ten images of up to 10 MiB each, with a 30 MiB total limit. Preview files are local to the browser profile and panel address. Switching language at the same address keeps the library.
 
-Кнопка «Включить LCD» восстанавливает профиль, записанный со штатной заставкой, и проверяет его обратным чтением. Затем она выбирает встроенную анимацию № 1 (индекс 0). Если исходный профиль питания уже установлен, кнопка «Вернуть стандартную заставку» отправляет только команды выбора анимации. При отсутствии подтверждения панель предлагает обновить состояние. Автоматического повтора и восстановления экрана при загрузке нет. [Формат настроек и выбор штатной анимации](https://github.com/vladulus/polylux/blob/2a93aba/polylux/drivers/ryujin_lcd/driver.py#L251-L324)
+## OpenRGB lighting
 
-В исходном профиле байты 6 и 8 ответа на чтение равны `00/14`. Для выключения ожидается `01/00`. Испытанная прошивка также возвращает `00/00` с сохранением остальных полей, как после ранее наблюдавшегося выключения. Для этого ответа панель показывает «Настройки совпадают с показаниями после выключения LCD». Оба профиля выключения исключают повторную отправку. Фактическое свечение экрана можно подтвердить визуально.
+If an OpenRGB SDK server already listens on `127.0.0.1:6742`, open **Lighting → Refresh zones**. Zone writes require SDK protocol 6. The panel verifies the device and LED layout before a change and reads back the SDK state afterwards. The Kingston Fury DDR5 driver writes its cached colors to all installed modules on the first update, which can replace the factory lighting effect. [Kingston driver](https://github.com/CalcProgrammer1/OpenRGB/blob/8e16de27858cf2be6af54a33ce003df74cb9fd3e/Controllers/KingstonFuryDRAMController/RGBController_KingstonFuryDRAM.cpp)
 
-## Зоны OpenRGB
-
-Откройте «Подсветка», выберите цвет в строке нужной зоны и нажмите «Применить». Команда «Выключить» задаёт зоне чёрный цвет. Когда OpenRGB сообщает `#000000` для всех её светодиодов, кнопка показывает «Повторить выключение». Это позволяет повторно отправить цвет, если физическая подсветка отличается от состояния в памяти SDK. Во время обрыва видны последние данные OpenRGB и время их получения. Управление возобновляется после успешного чтения. Если контроллер использует аппаратный эффект, панель предложит отдельно включить Direct для всего этого контроллера. Для пустых адресных разъёмов кнопок нет. При первом применении драйвер Kingston Fury DDR5 передаёт обеим планкам значения из памяти OpenRGB. Исходный заводской эффект может измениться. [Драйвер Kingston](https://github.com/CalcProgrammer1/OpenRGB/blob/8e16de27858cf2be6af54a33ce003df74cb9fd3e/Controllers/KingstonFuryDRAMController/RGBController_KingstonFuryDRAM.cpp)
-
-Веб-панель доступна на порту 18765. Её сервер подключается к SDK на `127.0.0.1:6742`. Через `GET /api/openrgb` интерфейс читает список зон. Для управления требуется протокол SDK 6. Перед изменением панель заново проверяет устройство и зону, после команды запрашивает состояние OpenRGB.
-
-На сервере с двумя планками Kingston Fury DDR5 включена отдельная пользовательская служба `ryujin-memory-dark.service`. При старте OpenRGB она задаёт чёрный цвет зонам `Fury Slot 1` и `Fury Slot 2`. До запуска Linux возможна подсветка, заданная самой памятью. Чтобы отключить это правило автозапуска, выполните `systemctl --user disable --now ryujin-memory-dark.service`.
-
-На проверенном сервере с Ubuntu amd64 используется [OpenRGB 1.1](https://github.com/CalcProgrammer1/OpenRGB/releases/tag/release_1.1). При каждом запуске служба подбирает детекторы платы по USB ID или производителю из DMI, а детекторы памяти — по SPD и сведениям о модулях. Правила опираются на реестр этой конкретной сборки. Аппаратные зоны появляются после того, как их обнаружил OpenRGB. Обновление страницы повторно читает инвентарь SDK. Служба использует отдельный каталог настроек и привязана к loopback. Следующие команды предполагают размещение репозитория в `~/ryujin-panel`.
+For a new installation on Ubuntu x86-64, the supplied user service expects the pinned OpenRGB 1.1 AppImage extracted under `~/.local/opt/ryujin-openrgb/1.1`. Copy the following commands on that host to verify the download and install the optional service.
 
 ```sh
 (
@@ -106,19 +81,11 @@ systemctl --user enable --now openrgb-sdk.service
 bash ~/ryujin-panel/deploy/enable-openrgb-access.sh
 ```
 
-Последнюю команду выполняет обычный пользователь панели один раз при установке или переходе со старых правил. Скрипт через sudo устанавливает правила для известных USB-контроллеров подсветки платы и адаптеров памяти Intel I801 и AMD PIIX4 port 0. Разрешение на SMBus распространяется на всю подходящую шину. Правила постоянны и не требуют ввода моделей, номера шины или имени HID-узла. На хостах с собственным настроенным OpenRGB на `127.0.0.1:6742` достаточно запустить панель.
+Run the access script under the panel user with a matching private primary group. It uses sudo to install udev rules for recognized motherboard HID devices and matching Intel I801 or AMD PIIX4 memory-bus adapters. Permissions cover the matching SMBus. Detection uses the bundled device registry and local hardware information. The two-module Kingston black-at-boot unit is an optional reference-host configuration.
 
-## Автоопределение СЖО
+## Start the panel at login
 
-Откройте «Оборудование» или запросите `GET /api/hardware`. Панель сопоставляет USB VID/PID с локальным каталогом из [liquidctl 1.16.0](https://github.com/liquidctl/liquidctl/releases/tag/v1.16.0). Поддерживаются, в частности, семейства ASUS Ryujin, NZXT Kraken, Corsair Hydro, MSI CoreLiquid и Lian Li GA II LCD. Общий USB ID может указывать только на семейство. Для неизвестного ID панель учитывает известный драйвер ядра или явно обозначает возможную СЖО по описанию USB.
-
-Для каждого физического USB-порта отдельно показаны задокументированные функции модели, связанные драйверы hwmon и фактические показания. Каналы PWM определяются по наличию атрибутов в sysfs. Для перечня устройств не требуются liquidctl, sudo или доступ к `/dev/hidraw`. Экран в характеристиках означает его наличие. Загрузка на экран и изменение скоростей при обнаружении не выполняются. У СЖО с подключением только к PWM/ARGB материнская плата может видеть обороты и зону, но обычно не получает идентификатор модели.
-
-Версии исходных таблиц закреплены в `tools/build_hardware_catalog.py`. Для пересборки передайте ему архив [исходников OpenRGB](https://github.com/CalcProgrammer1/OpenRGB/tree/8e16de27858cf2be6af54a33ce003df74cb9fd3e) в формате GitHub codeload tar.gz по этому коммиту и wheel liquidctl 1.16.0 с PyPI. Скрипт сверяет SHA-256 и извлекает идентификаторы без выполнения стороннего кода.
-
-## Автозапуск (необязательно)
-
-После проверки ручного запуска, при размещении проекта в `~/ryujin-panel`:
+The supplied user unit expects the repository at `~/ryujin-panel`. After the manual test, stop the foreground panel with Ctrl+C and run the following.
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -127,26 +94,22 @@ systemctl --user daemon-reload
 systemctl --user enable --now ryujin-panel.service
 ```
 
-Чтобы пользовательская служба запускалась без входа пользователя, администратор может отдельно включить linger: `sudo loginctl enable-linger "$USER"`. Само приложение этого не делает.
+To start user services at boot before login, an administrator can enable lingering for the panel account with `sudo loginctl enable-linger "$USER"`.
 
-## Проверки и структура
+## Tests and license
+
+Run the Linux tests from the project directory.
 
 ```sh
 python3 -m unittest discover -s . -p 'test_*.py'
 ```
 
-Тесты рассчитаны на Linux, используют подмену аппаратных операций и временный HTTP-порт. Реальные USB-команды не отправляются.
+The tests simulate hardware I/O and use a temporary loopback HTTP port. With Node.js, Playwright Core (`playwright-core`) and Google Chrome available, run the browser checks from the same directory.
 
-| Файл | Назначение |
-|---|---|
-| `panel.py`, `index.html`, `panel.css` | HTTP API, навигация и оформление интерфейса |
-| `telemetry.py` | Чтение датчиков |
-| `lcd_power.py`, `deploy/enable-lcd-power.sh` | Чтение настроек LCD, выключение и восстановление штатной заставки |
-| `history_store.py` | Суточный архив SQLite, часовые максимумы CPU и экспорт показаний |
-| `hardware.py`, `validation.py` | Запрет аппаратной записи и проверка запросов |
-| `protocol.py`, `device_profiles.py` | Проверка пакетов и точные профили устройств |
-| `probe_devices.py`, `control_trial.py` | Отдельные ручные диагностические инструменты |
+```sh
+node --test tools/test_*.cjs
+```
 
-**Диагностические инструменты отличаются от панели:** `probe_devices.py` отправляет HID-запросы; `control_trial.py --apply` выполняет ограниченные аппаратные записи. Не запускайте их как часть обычной установки. Перед отдельным испытанием прочтите [SAFETY.md](SAFETY.md), [ACTIVATION.md](ACTIVATION.md) и [TRIALS.md](TRIALS.md). Без `--apply` инструмент trial только строит план. Успешная запись/ответ устройства не доказывают видимый результат или полную безопасность.
+The optional diagnostic utilities `probe_devices.py` and `control_trial.py` are separate from normal installation. [Safety notes](SAFETY.md) · [Hardware trials](TRIALS.md)
 
-Источники сведений о протоколе перечислены в ACTIVATION.md; авторство сторонних проектов сохраняется. Этот репозиторий не включает серверные ключи, настройки доступа, журналы и пользовательские медиа. Отчёт подготовки: [VALIDATION.md](VALIDATION.md).
+BeeHiveTeam’s original code and documentation are available under the [MIT License](LICENSE). Third-party device tables and protocol references retain their upstream notices. [Third-party notices](THIRD_PARTY.md)

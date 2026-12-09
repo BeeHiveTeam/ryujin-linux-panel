@@ -128,8 +128,15 @@ button, input, select, summary, a { -webkit-tap-highlight-color: transparent; }
 .nav a:hover { color: var(--text); background: #172326; }
 .nav a[aria-current="page"] { color: var(--accent); border-color: var(--accent); }
 .nav a:focus-visible { outline-offset: -4px; }
-#status {
+.app-tools {
   grid-area: status;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+}
+#panel-language { width: auto; min-width: 0; padding: .35rem .4rem; font-size: .8rem; }
+#status {
   display: inline-flex;
   align-items: center;
   justify-self: end;
@@ -561,7 +568,9 @@ summary::marker { color: var(--accent); }
   .hardware-card[data-kind="cooler"] .spec-list { grid-template-columns: 1fr; }
 }
 @media (max-width: 36rem) {
-  .app-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 .6rem; }
+  .app-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 0 .45rem; }
+  .app-tools { gap: .3rem; }
+  #status { max-width: 8rem; }
   .app-brand { gap: .43rem; }
   .brand-name { font-size: 1.04rem; }
   .brand-mark { flex-basis: 27px; width: 27px; height: 27px; }

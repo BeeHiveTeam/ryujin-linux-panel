@@ -21,7 +21,13 @@
         <a data-nav="lcd" href="#lcd">Экран LCD</a>
         <a data-nav="aura" href="#aura">Подсветка</a>
       </nav>
-      <span id="status" class="badge connection-status" data-state="pending" role="status">Подключение…</span>
+      <div class="app-tools">
+        <span id="status" class="badge connection-status" data-state="pending" role="status">Подключение…</span>
+        <select id="panel-language" aria-label="Язык интерфейса">
+          <option value="ru" lang="ru" translate="no">Русский</option>
+          <option value="en" lang="en" translate="no">English</option>
+        </select>
+      </div>
     </header>
     <main class="workspace">
       <section id="overview" class="panel-view" data-view="overview" aria-labelledby="overview-title">
@@ -248,20 +254,23 @@
       </section>
     </main>
   </div>
+<script src="/i18n.js"></script>
 <script>
+const t = panelLanguage.text;
+panelLanguage.preparePage();
 const series = [
-  ["liquid", "Жидкость", "#52c5fa"], ["cpu", "CPU", "#ffbd69"],
-  ["pump", "Помпа", "#8f9aff"], ["internal", "Встроенный вентилятор", "#61dfb4"],
-  ["fan1", "Радиатор 1", "#66bbff"], ["fan2", "Радиатор 2", "#ffb36a"],
-  ["fan3", "Радиатор 3", "#fc8dbb"], ["fan4", "Разъём 4", "#a9b4c5"],
+  ["liquid", t("Жидкость"), "#52c5fa"], ["cpu", "CPU", "#ffbd69"],
+  ["pump", t("Помпа"), "#8f9aff"], ["internal", t("Встроенный вентилятор"), "#61dfb4"],
+  ["fan1", t("Радиатор 1"), "#66bbff"], ["fan2", t("Радиатор 2"), "#ffb36a"],
+  ["fan3", t("Радиатор 3"), "#fc8dbb"], ["fan4", t("Разъём 4"), "#a9b4c5"],
 ];
 const pwmSeries = [
-  ["pump_pwm_pct", "Помпа", "#8f9aff"], ["internal_pwm_pct", "Встроенный вентилятор", "#61dfb4"],
-  ["radiator_pwm_pct", "Вентиляторы радиатора", "#ffb36a"],
+  ["pump_pwm_pct", t("Помпа"), "#8f9aff"], ["internal_pwm_pct", t("Встроенный вентилятор"), "#61dfb4"],
+  ["radiator_pwm_pct", t("Вентиляторы радиатора"), "#ffb36a"],
 ];
 const get = id => document.getElementById(id);
 const readTimeoutMs = 15000;
-const kindNames = {motherboard:"Материнская плата", memory:"Оперативная память", cooler:"Система охлаждения"};
+const kindNames = {motherboard:t("Материнская плата"), memory:t("Оперативная память"), cooler:t("Система охлаждения")};
 function hardwareCard(kind, title, specs) {
   const card = document.createElement("article");
   card.className = "hardware-card card";
@@ -286,12 +295,12 @@ function hardwareCard(kind, title, specs) {
   card.append(kindLabel, heading, list);
   return card;
 }
-const capabilityLabels = {speed:"регулировка оборотов", lighting:"подсветка", display:"экран", screen_driver:"вывод на экран через liquidctl"};
-const sensorLabels = {"Coolant temp":"Температура жидкости", "Pump speed":"Помпа", "Internal fan speed":"Встроенный вентилятор"};
+const capabilityLabels = {speed:t("регулировка оборотов"), lighting:t("подсветка"), display:t("экран"), screen_driver:t("вывод на экран через liquidctl")};
+const sensorLabels = {"Coolant temp":t("Температура жидкости"), "Pump speed":t("Помпа"), "Internal fan speed":t("Встроенный вентилятор")};
 function sensorReading(s) {
-  const label = sensorLabels[s.label] || s.label.replace(/^Controller fan (\d+) speed$/, "Вентилятор радиатора $1");
-  const unit = s.unit === "rpm" ? "об/мин" : s.unit;
-  return [label, s.value == null ? "Показание недоступно" : s.value.toLocaleString("ru-RU") + " " + unit];
+  const label = sensorLabels[s.label] || s.label.replace(/^Controller fan (\d+) speed$/, t("Вентилятор радиатора $1"));
+  const unit = s.unit === "rpm" ? t("об/мин") : s.unit;
+  return [label, s.value == null ? t("Показание недоступно") : s.value.toLocaleString(panelLanguage.locale) + " " + unit];
 }
 let loadingHardware = false;
 async function refreshHardware() {
@@ -302,33 +311,33 @@ async function refreshHardware() {
     const response = await fetch("/api/hardware", {signal: AbortSignal.timeout(readTimeoutMs)});
     if (!response.ok) throw new Error();
     const {board, memory, coolers} = await response.json();
-    const cards = [hardwareCard("motherboard", board.name || "Модель не определена", [
-      ["Производитель", board.vendor], ["Ревизия", board.version]
+    const cards = [hardwareCard("motherboard", board.name || t("Модель не определена"), [
+      [t("Производитель"), board.vendor], [t("Ревизия"), board.version]
     ])];
     for (const module of memory) {
-      cards.push(hardwareCard("memory", module.part || "Модуль памяти", [
-        ["Слот", module.location || (module.slot != null && "Слот " + module.slot)],
-        ["Производитель", module.vendor], ["Тип", module.type],
-        ["Объём", module.bytes > 0 && (module.bytes / 1073741824).toLocaleString("ru-RU") + " ГиБ"],
-        ["Скорость", module.mt_s > 0 && module.mt_s + " MT/s"]
+      cards.push(hardwareCard("memory", module.part || t("Модуль памяти"), [
+        [t("Слот"), module.location || (module.slot != null && t("Слот ") + module.slot)],
+        [t("Производитель"), module.vendor], [t("Тип"), module.type],
+        [t("Объём"), module.bytes > 0 && (module.bytes / 1073741824).toLocaleString(panelLanguage.locale) + t(" ГиБ")],
+        [t("Скорость"), module.mt_s > 0 && module.mt_s + " MT/s"]
       ]));
     }
-    if (!memory.length) cards.push(hardwareCard("memory", "Нет сведений о модулях", []));
+    if (!memory.length) cards.push(hardwareCard("memory", t("Нет сведений о модулях"), []));
     for (const c of coolers) {
-      const specs = [["USB", c.id + " · порт " + c.port],
-        ["Идентификация", c.evidence === "usb_description" && "Возможная СЖО по описанию USB"],
-        ["Функции модели", c.features.map(f => capabilityLabels[f] || f).join(", ")],
-        ["Драйвер ядра", c.drivers.join(", ")], ["Каналы PWM", c.pwm_channels > 0 && c.pwm_channels],
+      const specs = [["USB", c.id + t(" · порт ") + c.port],
+        [t("Идентификация"), c.evidence === "usb_description" && t("Возможная СЖО по описанию USB")],
+        [t("Функции модели"), c.features.map(f => capabilityLabels[f] || f).join(", ")],
+        [t("Драйвер ядра"), c.drivers.join(", ")], [t("Каналы PWM"), c.pwm_channels > 0 && c.pwm_channels],
         ...c.sensors.map(sensorReading)];
-      if (!c.sensors.length) specs.push(["Датчики", "Показания Linux hwmon недоступны"]);
+      if (!c.sensors.length) specs.push([t("Датчики"), t("Показания Linux hwmon недоступны")]);
       cards.push(hardwareCard("cooler", c.name, specs));
     }
-    if (!coolers.length) cards.push(hardwareCard("cooler", "USB-система не обнаружена", []));
+    if (!coolers.length) cards.push(hardwareCard("cooler", t("USB-система не обнаружена"), []));
     list.replaceChildren(...cards);
-    status.textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU");
+    status.textContent = t("Обновлено в ") + new Date().toLocaleTimeString(panelLanguage.locale);
   } catch {
-    status.textContent = list.childElementCount ? "Сведения об устройствах с последнего обновления. Повторяю запрос." :
-      "Не удалось получить сведения об устройствах. Повторяю запрос.";
+    status.textContent = list.childElementCount ? t("Сведения об устройствах с последнего обновления. Повторяю запрос.") :
+      t("Не удалось получить сведения об устройствах. Повторяю запрос.");
   } finally { loadingHardware = false; }
 }
 const rgbDrafts = new Map();
@@ -348,7 +357,7 @@ async function setLighting(zone, color, deviceName) {
   get("rgb-actions").disabled = get("rgb-refresh").disabled = true;
   const msg = get("rgb-feedback"), direct = color === null;
   msg.classList.remove("error");
-  msg.textContent = "Ожидаю подтверждения OpenRGB…";
+  msg.textContent = t("Ожидаю подтверждения OpenRGB…");
   try {
     const response = await fetch(direct ? "/api/openrgb/direct" : "/api/openrgb/zone", {
       method:"POST", headers:{"Content-Type":"application/json"},
@@ -356,13 +365,13 @@ async function setLighting(zone, color, deviceName) {
       signal:AbortSignal.timeout(8500)
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Команда не подтверждена.");
-    msg.textContent = direct ? deviceName + " · включён Direct" :
-      result.zone + " · OpenRGB подтвердил " + (result.color === "#000000" ? "выключение" : result.color);
+    if (!response.ok) throw new Error(t(result.error) || t("Команда не подтверждена."));
+    msg.textContent = direct ? deviceName + t(" · включён Direct") :
+      result.zone + t(" · OpenRGB подтвердил ") + (result.color === "#000000" ? t("выключение") : result.color);
   } catch (error) {
     msg.classList.add("error");
-    msg.textContent = error.name === "TimeoutError" ? "Время ожидания истекло. Проверьте состояние зоны." :
-      error.message || "Не удалось связаться с OpenRGB.";
+    msg.textContent = error.name === "TimeoutError" ? t("Время ожидания истекло. Проверьте состояние зоны.") :
+      error.message || t("Не удалось связаться с OpenRGB.");
   } finally {
     rgbWriting = false;
     await refreshZones(true);
@@ -389,14 +398,14 @@ function rgbCard(device) {
   if (device.type === "memory" && /kingston.*fury/i.test(device.name) && device.zones.filter(z => z.target).length > 1) {
     const note = document.createElement("p");
     note.className = "muted device-note";
-    note.textContent = "При первом применении Kingston получает цвета обеих планок из OpenRGB. Исходный заводской эффект может измениться.";
+    note.textContent = t("При первом применении Kingston получает цвета обеих планок из OpenRGB. Исходный заводской эффект может измениться.");
     card.append(note);
   }
   if (supported && !device.direct) {
     const note = document.createElement("p");
     note.className = "muted device-note";
-    note.textContent = "Режим " + (device.mode || "неизвестен") + ". Direct заменит общий эффект на всех зонах этого контроллера.";
-    card.append(note, rgbButton("Включить Direct", "Включить Direct для " + device.name,
+    note.textContent = t("Режим ") + (device.mode || t("неизвестен")) + t(". Direct заменит общий эффект на всех зонах этого контроллера.");
+    card.append(note, rgbButton(t("Включить Direct"), t("Включить Direct для ") + device.name,
       () => setLighting(supported, null, device.name)));
   }
   const zones = document.createElement("ul"), headers = document.createElement("ul");
@@ -410,26 +419,26 @@ function rgbCard(device) {
     heading.className = "zone-name";
     heading.textContent = zone.name;
     state.className = "zone-state muted";
-    const size = zone.leds === 0 && zone.maximum > 0 ? "размер не задан" : zone.leds + " LED";
+    const size = zone.leds === 0 && zone.maximum > 0 ? t("размер не задан") : zone.leds + " LED";
     state.textContent = size;
     info.append(heading, state);
     row.append(info);
     if (zone.target && device.direct) {
       row.dataset.target = zone.target;
       const dark = zone.color === "#000000";
-      const current = dark ? "выключена (#000000)" : zone.color || "несколько цветов";
-      state.textContent = size + " · по данным OpenRGB · " + current;
+      const current = dark ? t("выключена (#000000)") : zone.color || t("несколько цветов");
+      state.textContent = size + t(" · по данным OpenRGB · ") + current;
       const picker = document.createElement("input");
       picker.type = "color";
-      picker.setAttribute("aria-label", "Цвет · " + zone.name);
+      picker.setAttribute("aria-label", t("Цвет · ") + zone.name);
       picker.value = rgbDrafts.get(zone.target) || (zone.color && zone.color !== "#000000" ? zone.color : "#62e5ef");
       picker.addEventListener("input", () => rgbDrafts.set(zone.target, picker.value));
       const controls = document.createElement("div");
       controls.className = "controls zone-controls";
       controls.append(picker,
-        rgbButton("Применить", "Применить цвет · " + zone.name, () => setLighting(zone, picker.value, device.name)),
-        rgbButton(dark ? "Повторить выключение" : "Выключить",
-          (dark ? "Повторить выключение · " : "Выключить · ") + zone.name, () => setLighting(zone, "#000000", device.name)));
+        rgbButton(t("Применить"), t("Применить цвет · ") + zone.name, () => setLighting(zone, picker.value, device.name)),
+        rgbButton(dark ? t("Повторить выключение") : t("Выключить"),
+          (dark ? t("Повторить выключение · ") : t("Выключить · ")) + zone.name, () => setLighting(zone, "#000000", device.name)));
       row.append(controls);
     }
     if (device.type === "motherboard" && !zone.target && zone.leds === 0 && zone.maximum > 0) headers.append(row);
@@ -440,11 +449,11 @@ function rgbCard(device) {
     const details = document.createElement("details"), summary = document.createElement("summary");
     details.className = "zone-details";
     details.dataset.controller = supported?.target || device.name;
-    summary.textContent = "Адресные разъёмы без настроенных LED (" + headers.childElementCount + ")";
+    summary.textContent = t("Адресные разъёмы без настроенных LED (") + headers.childElementCount + ")";
     details.append(summary, headers);
     card.append(details);
   }
-  if (!device.zones.length) card.append(document.createTextNode("Контроллер не сообщил зон."));
+  if (!device.zones.length) card.append(document.createTextNode(t("Контроллер не сообщил зон.")));
   return card;
 }
 async function refreshZones(force = false) {
@@ -457,7 +466,7 @@ async function refreshZones(force = false) {
     const response = await fetch("/api/openrgb", {signal: AbortSignal.timeout(readTimeoutMs)});
     const data = await response.json();
     if (generation !== rgbGeneration) return;
-    if (!response.ok) throw new Error(data.error);
+    if (!response.ok) throw new Error(t(data.error));
     const signature = JSON.stringify(data.devices);
     if (signature !== rgbSignature) {
       const expanded = new Set([...list.querySelectorAll(".zone-details[open]")].map(d => d.dataset.controller));
@@ -477,16 +486,16 @@ async function refreshZones(force = false) {
     }
     rgbReadAt = Date.now() / 1000;
     get("rgb-actions").disabled = false;
-    status.textContent = data.devices.length ? "OpenRGB · обновлено в " + formatTime(rgbReadAt) :
-      "OpenRGB подключён. Плата и память пока не обнаружены.";
+    status.textContent = data.devices.length ? t("OpenRGB · обновлено в ") + formatTime(rgbReadAt) :
+      t("OpenRGB подключён. Плата и память пока не обнаружены.");
     if (data.devices.length && !data.devices.some(device => device.type === "memory")) {
-      status.textContent += " · Память не обнаружена";
+      status.textContent += t(" · Память не обнаружена");
     }
   } catch (error) {
     if (generation !== rgbGeneration) return;
     get("rgb-actions").disabled = true;
-    status.textContent = rgbReadAt !== null ? "OpenRGB недоступен · последние данные в " + formatTime(rgbReadAt) :
-      (error.name === "TimeoutError" ? "Время ожидания OpenRGB истекло." : error.message || "Не удалось загрузить список зон.");
+    status.textContent = rgbReadAt !== null ? t("OpenRGB недоступен · последние данные в ") + formatTime(rgbReadAt) :
+      (error.name === "TimeoutError" ? t("Время ожидания OpenRGB истекло.") : error.message || t("Не удалось загрузить список зон."));
   } finally {
     if (generation === rgbGeneration) { button.disabled = false; rgbReading = false; }
   }
@@ -498,9 +507,9 @@ function refreshInventory() {
     if (!get("aura").hidden) refreshZones();
   }
 }
-const clockFormat = new Intl.DateTimeFormat("ru-RU", {hour:"2-digit", minute:"2-digit", second:"2-digit"});
-const dayClock = new Intl.DateTimeFormat("ru-RU", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"});
-const temperatureFormat = new Intl.NumberFormat("ru-RU", {minimumFractionDigits:1, maximumFractionDigits:1});
+const clockFormat = new Intl.DateTimeFormat(panelLanguage.locale, {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+const dayClock = new Intl.DateTimeFormat(panelLanguage.locale, {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"});
+const temperatureFormat = new Intl.NumberFormat(panelLanguage.locale, {minimumFractionDigits:1, maximumFractionDigits:1});
 const formatTime = time => clockFormat.format(time * 1000);
 const formatDay = time => dayClock.format(time * 1000);
 const finite = Number.isFinite;
@@ -538,7 +547,7 @@ async function loadPeak(stamp, focus = true) {
     if (request !== peakRequest) return;
     if (response.status === 404) {
       peakData = null;
-      peakError = "Этот замер вышел из суточного архива.";
+      peakError = t("Этот замер вышел из суточного архива.");
       return;
     }
     if (!response.ok) throw new Error();
@@ -549,7 +558,7 @@ async function loadPeak(stamp, focus = true) {
       if (!data.samples.some(row => row.time === peakSampleTime)) peakSampleTime = stamp;
     }
   } catch {
-    if (request === peakRequest) peakError = "Не удалось обновить интервал пика.";
+    if (request === peakRequest) peakError = t("Не удалось обновить интервал пика.");
   } finally {
     if (request === peakRequest) { peakLoading = false; draw(); }
   }
@@ -557,10 +566,10 @@ async function loadPeak(stamp, focus = true) {
 const percentText = n => Number.isInteger(n) && n >= 0 && n <= 100 ? n + " %" : "—";
 const rpmText = n => finite(n) ? String(Math.round(n)) : "—";
 const degreesText = n => finite(n) ? temperatureFormat.format(n) + " °C" : "—";
-const cpuShareFormat = new Intl.NumberFormat("ru-RU", {maximumFractionDigits:2});
+const cpuShareFormat = new Intl.NumberFormat(panelLanguage.locale, {maximumFractionDigits:2});
 function cpuShare(value) {
   if (!finite(value)) return "—";
-  return value > 0 && value < 0.01 ? "<0,01 %" : cpuShareFormat.format(value) + " %";
+  return value > 0 && value < 0.01 ? "<" + cpuShareFormat.format(0.01) + " %" : cpuShareFormat.format(value) + " %";
 }
 function workloadList(id, entries, emptyLabel) {
   const list = get(id);
@@ -570,7 +579,7 @@ function workloadList(id, entries, emptyLabel) {
     const percent = document.createElement("span"), detail = document.createElement("small");
     name.textContent = entry.name;
     percent.textContent = cpuShare(entry.cpu_pct);
-    const parent = entry.parent ? "родитель " + entry.parent : "";
+    const parent = entry.parent ? t("родитель ") + entry.parent : "";
     detail.textContent = [entry.engine, entry.user, "PID " + entry.pid, parent, entry.group].filter(Boolean).join(" · ");
     item.append(name, percent, detail); fragment.append(item);
   }
@@ -588,17 +597,17 @@ function drawWorkload(row) {
   get("workload-lists").hidden = !load;
   get("workload-note").hidden = !load;
   if (!load) {
-    get("workload-summary").textContent = "Для этого замера нет записи нагрузки.";
+    get("workload-summary").textContent = t("Для этого замера нет записи нагрузки.");
     return;
   }
   get("workload-summary").textContent = formatTime(load.start) + "–" + formatTime(row.time) +
-    " · занято " + cpuShare(load.busy_pct) + " сервера · гостевой код " + cpuShare(load.guest_pct);
-  workloadList("workload-processes", load.processes, "У видимых процессов прирост CPU не зафиксирован.");
+    t(" · занято ") + cpuShare(load.busy_pct) + t(" сервера · гостевой код ") + cpuShare(load.guest_pct);
+  workloadList("workload-processes", load.processes, t("У видимых процессов прирост CPU не зафиксирован."));
   workloadList("workload-vms", load.vms, load.guest_pct > 0 ?
-    "Гостевая нагрузка зарегистрирована, процесс ВМ определить не удалось." : "Видимых процессов ВМ нет.");
-  let note = "100 % — все логические CPU сервера. До 8 строк в каждом списке. Процессы, завершившиеся между замерами, могут пропасть из списка.";
-  if (load.vm_count > load.vms.length) note += " Всего обнаружено ВМ: " + load.vm_count + ".";
-  if (load.denied) note += " Часть счётчиков процессов недоступна для чтения.";
+    t("Гостевая нагрузка зарегистрирована, процесс ВМ определить не удалось.") : t("Видимых процессов ВМ нет."));
+  let note = t("100 % — все логические CPU сервера. До 8 строк в каждом списке. Процессы, завершившиеся между замерами, могут пропасть из списка.");
+  if (load.vm_count > load.vms.length) note += t(" Всего обнаружено ВМ: ") + load.vm_count + ".";
+  if (load.denied) note += t(" Часть счётчиков процессов недоступна для чтения.");
   get("workload-note").textContent = note;
 }
 function drawSelectedPeak() {
@@ -606,11 +615,11 @@ function drawSelectedPeak() {
   get("peak-detail").hidden = !visible;
   if (!visible) return;
   const peak = peakData?.samples.find(s => s.time === peakTime);
-  get("selected-peak-title").textContent = "Пик CPU · " + formatDay(peakTime) +
+  get("selected-peak-title").textContent = t("Пик CPU · ") + formatDay(peakTime) +
     (peak ? " · " + degreesText(peak.cpu) : "");
   const message = peakError || (peak ?
-    "Пунктир отмечает пик CPU. Ползунком или нажатием на график выберите ближайший замер. Сплошная линия покажет его на всех трёх графиках." :
-    "Загружаю исходные замеры…");
+    t("Пунктир отмечает пик CPU. Ползунком или нажатием на график выберите ближайший замер. Сплошная линия покажет его на всех трёх графиках.") :
+    t("Загружаю исходные замеры…"));
   if (get("peak-window-status").textContent !== message) get("peak-window-status").textContent = message;
   get("retry-peak").hidden = !peakError;
   get("peak-inspector").hidden = !peak;
@@ -622,7 +631,7 @@ function drawSelectedPeak() {
   const row = rows[index];
   drawWorkload(row);
   const delta = Math.round(row.time - peakTime);
-  const relative = delta === 0 ? "в момент пика" : Math.abs(delta) + (delta < 0 ? " с до пика" : " с после пика");
+  const relative = delta === 0 ? t("в момент пика") : Math.abs(delta) + (delta < 0 ? t(" с до пика") : t(" с после пика"));
   const timeLabel = formatTime(row.time) + " · " + relative;
   const slider = get("peak-sample");
   slider.max = String(rows.length - 1);
@@ -631,7 +640,7 @@ function drawSelectedPeak() {
   slider.setAttribute("aria-valuetext", timeLabel);
   get("peak-sample-time").textContent = timeLabel;
   get("reset-peak-sample").disabled = row.time === peakTime;
-  get("peak-sample-temperatures").textContent = "CPU " + degreesText(row.cpu) + " · Жидкость " + degreesText(row.liquid);
+  get("peak-sample-temperatures").textContent = "CPU " + degreesText(row.cpu) + t(" · Жидкость ") + degreesText(row.liquid);
   for (const channel of ["pump", "internal", "radiator"]) {
     get("peak-" + channel + "-pwm").textContent = percentText(row[channel + "_pwm_pct"]);
   }
@@ -677,17 +686,17 @@ function drawPeakList() {
   const mode = get("peak-mode").value;
   const field = {hours:"peaks", spikes:"spikes", pwm:"pwm_peaks", workload:"workload_peaks"}[mode];
   const peaks = dayData?.[field] || [];
-  let description = "До 10 самых высоких всплесков с интервалом от 5 минут. Время местное.";
+  let description = t("До 10 самых высоких всплесков с интервалом от 5 минут. Время местное.");
   if (mode === "workload") {
-    description = peaks.length ? "Максимум каждого часа среди замеров с записью нагрузки CPU. Время местное." :
-      "За эти сутки ещё нет замеров CPU с записью нагрузки.";
+    description = peaks.length ? t("Максимум каждого часа среди замеров с записью нагрузки CPU. Время местное.") :
+      t("За эти сутки ещё нет замеров CPU с записью нагрузки.");
   } else if (mode === "pwm") {
-    description = peaks.length ? "Максимум каждого часа среди замеров с показаниями PWM. Время местное." :
-      "За эти сутки ещё нет замеров CPU с показаниями PWM.";
+    description = peaks.length ? t("Максимум каждого часа среди замеров с показаниями PWM. Время местное.") :
+      t("За эти сутки ещё нет замеров CPU с показаниями PWM.");
   } else if (mode === "hours") {
-    description = "Максимум каждого часа, от новых к старым. Время местное.";
+    description = t("Максимум каждого часа, от новых к старым. Время местное.");
   } else if (!peaks.length) {
-    description = "Пока нет всплесков, для которых зафиксированы и рост, и снижение температуры.";
+    description = t("Пока нет всплесков, для которых зафиксированы и рост, и снижение температуры.");
   }
   get("peak-description").textContent = description;
   const focused = document.activeElement?.dataset.peakTime;
@@ -729,8 +738,8 @@ async function refreshDay(force = false) {
       else if (!peakLoading && (!peakData?.complete_after_peak || peakData.start < data.start)) loadPeak(peakTime, false);
     }
   } catch {
-    dayError = dayData ? "Архив недоступен. Последнее обновление " + formatDay(dayData.end) + "." :
-      "Архив недоступен. Повторю автоматически.";
+    dayError = dayData ? t("Архив недоступен. Последнее обновление ") + formatDay(dayData.end) + "." :
+      t("Архив недоступен. Повторю автоматически.");
     nextDayFetch = Date.now() + 10000;
   } finally {
     dayLoading = false;
@@ -754,7 +763,7 @@ for (const [key, label, color] of series) {
   number.className = "metric-number";
   number.textContent = "—";
   unit.className = "metric-unit";
-  unit.textContent = key === "liquid" || key === "cpu" ? "°C" : "об/мин";
+  unit.textContent = key === "liquid" || key === "cpu" ? "°C" : t("об/мин");
   value.append(number, " ", unit);
   const readingLine = document.createElement("div");
   readingLine.className = "metric-reading";
@@ -804,7 +813,7 @@ function plot(id, legendId, rows, lines, unit, day, detail) {
     day ? [row.min[key], row.max[key]] : [row[key]])).filter(finite);
   const isPwm = unit === "%";
   if (!numbers.length && !detail && !(isPwm && (rows.length || day))) {
-    ctx.fillText("Нет данных", 12, 22); return;
+    ctx.fillText(t("Нет данных"), 12, 22); return;
   }
   const top = 14, left = chartLeft, right = width - chartRightPadding, bottom = height - 23;
   const axis = detail || day;
@@ -888,12 +897,12 @@ function plot(id, legendId, rows, lines, unit, day, detail) {
   }
   if (!numbers.length) {
     ctx.textAlign = "left"; ctx.fillStyle = "#b6c5ca";
-    ctx.fillText(isPwm ? "Нет замеров PWM" : "Нет данных", left + 6, top + 16);
+    ctx.fillText(isPwm ? t("Нет замеров PWM") : t("Нет данных"), left + 6, top + 16);
   }
 }
 function drawHistoryPlots(rows, buckets, detail) {
   plot("temperatures", "temp-legend", rows, series.slice(0, 2), "°C", buckets, detail);
-  plot("speeds", "rpm-legend", rows, series.slice(2), "об/мин", buckets, detail);
+  plot("speeds", "rpm-legend", rows, series.slice(2), t("об/мин"), buckets, detail);
   plot("pwm-history", "pwm-legend", rows, pwmSeries, "%", buckets, detail);
 }
 function draw() {
@@ -905,7 +914,7 @@ function draw() {
   const cpuPeak = candidates.reduce((peak, row) => finite(row.cpu) &&
     (!peak || row.cpu > peak.cpu || (row.cpu === peak.cpu && row.time < peak.time)) ? row : peak, null);
   const peakNote = get("cpu-peak");
-  peakNote.textContent = cpuPeak ? "Пик CPU " + temperatureFormat.format(cpuPeak.cpu) + " °C в " +
+  peakNote.textContent = cpuPeak ? t("Пик CPU ") + temperatureFormat.format(cpuPeak.cpu) + t(" °C в ") +
     (daily ? formatDay(cpuPeak.time) : formatTime(cpuPeak.time)) : "";
   get("day-peaks").hidden = !daily || !day?.peaks.length;
   const zoom = daily && peakTime !== null;
@@ -922,25 +931,25 @@ function draw() {
     const format = n => temp ? temperatureFormat.format(n) : Math.round(n).toString();
     value.textContent = finite(number) ? format(number) : "—";
     const values = chartRows.flatMap(row => buckets ? [row.min[key], row.max[key]] : [row[key]]).filter(finite);
-    rangeNodes.get(key).textContent = values.length ? "Мин " + format(Math.min(...values)) + " / макс " + format(Math.max(...values)) : "Нет данных за период";
+    rangeNodes.get(key).textContent = values.length ? t("Мин ") + format(Math.min(...values)) + t(" / макс ") + format(Math.max(...values)) : t("Нет данных за период");
     const preview = get("lcd-" + key);
-    if (preview) preview.textContent = finite(number) ? value.textContent + (temp ? " °C" : " об/мин") : "—";
+    if (preview) preview.textContent = finite(number) ? value.textContent + (temp ? " °C" : t(" об/мин")) : "—";
   }
   get("export-csv").disabled = !chartRows.length;
-  get("export-csv").textContent = zoom ? "Скачать CSV интервала" : "Скачать CSV";
+  get("export-csv").textContent = zoom ? t("Скачать CSV интервала") : t("Скачать CSV");
   get("history-feedback").hidden = !daily || !dayError;
   get("history-feedback").textContent = daily ? dayError : "";
   if (zoom) {
     get("history-summary").textContent = detail ? formatDay(detail.start) + " – " + formatDay(detail.end) +
-      " · исходных замеров: " + chartRows.length : "Интервал выбранного пика";
+      t(" · исходных замеров: ") + chartRows.length : t("Интервал выбранного пика");
   } else if (daily) {
-    get("history-summary").textContent = !day ? (dayError ? "Суточная история" : "Загружаю суточную историю…") :
-      !rows.length ? "За последние 24 часа пока нет замеров" :
-      formatDay(rows[0].first) + " – " + formatDay(rows.at(-1).last) + " · замеров: " +
-      rows.reduce((count, row) => count + row.count, 0) + ". Полосы показывают минимум и максимум за 5 минут.";
-  } else get("history-summary").textContent = !rows.length ? "Пока нет замеров" : rows.length === 1 ?
-    "Первый замер в " + formatTime(rows[0].time) :
-    formatTime(rows[0].time) + " – " + formatTime(rows.at(-1).time) + " · замеров: " + rows.length;
+    get("history-summary").textContent = !day ? (dayError ? t("Суточная история") : t("Загружаю суточную историю…")) :
+      !rows.length ? t("За последние 24 часа пока нет замеров") :
+      formatDay(rows[0].first) + " – " + formatDay(rows.at(-1).last) + t(" · замеров: ") +
+      rows.reduce((count, row) => count + row.count, 0) + t(". Полосы показывают минимум и максимум за 5 минут.");
+  } else get("history-summary").textContent = !rows.length ? t("Пока нет замеров") : rows.length === 1 ?
+    t("Первый замер в ") + formatTime(rows[0].time) :
+    formatTime(rows[0].time) + " – " + formatTime(rows.at(-1).time) + t(" · замеров: ") + rows.length;
   if (!get("overview").hidden) {
     get("history-charts").classList.toggle("time-aligned", daily);
     drawHistoryPlots(chartRows, buckets, detail);
@@ -948,9 +957,9 @@ function draw() {
     const pwmNote = get("pwm-history-note");
     pwmNote.hidden = !daily || (zoom && !detail);
     pwmNote.textContent = zoom ? (chartRows.some(row => pwmSeries.some(([k]) => finite(row[k]))) ?
-      "Ступени показывают PWM по исходным замерам." : "В этом окне у исходных замеров нет значений PWM.") : spans.length ?
-      "Первый записанный PWM в этих сутках · " + formatDay(Math.min(...spans)) :
-      "В этом интервале пока нет записанного PWM.";
+      t("Ступени показывают PWM по исходным замерам.") : t("В этом окне у исходных замеров нет значений PWM.")) : spans.length ?
+      t("Первый записанный PWM в этих сутках · ") + formatDay(Math.min(...spans)) :
+      t("В этом интервале пока нет записанного PWM.");
   }
 }
 async function refresh() {
@@ -966,12 +975,12 @@ async function refresh() {
     const retrying = statusFailures === 1;
     const status = get("status");
     status.dataset.state = retrying ? "pending" : "offline";
-    status.textContent = retrying ? "Повторяю запрос…" : "Нет связи";
+    status.textContent = retrying ? t("Повторяю запрос…") : t("Нет связи");
     get("values").classList.add("stale");
     if (!retrying) {
       showPwm(null);
-      get("lcd-device").textContent = "LCD · нет связи";
-      get("aura-device").textContent = "Aura · нет связи";
+      get("lcd-device").textContent = t("LCD · нет связи");
+      get("aura-device").textContent = t("Aura · нет связи");
     }
     setTimeout(refresh, retrying ? 1000 : 5000);
     return;
@@ -982,8 +991,8 @@ async function refresh() {
       ? samples.filter(row => row.time >= data.oldest).concat(data.samples) : data.samples;
     statusCursor = Object.hasOwn(data, "after") && samples.length ? samples.at(-1).time : null;
     get("archive-warning").hidden = !data.archive_error;
-    get("lcd-device").textContent = data.lcd.detected ? "USB Ryujin II · обнаружен" : "USB Ryujin II · не найден";
-    get("aura-device").textContent = data.aura.detected ? "USB Aura · обнаружен" : "USB Aura · не найден";
+    get("lcd-device").textContent = data.lcd.detected ? t("USB Ryujin II · обнаружен") : t("USB Ryujin II · не найден");
+    get("aura-device").textContent = data.aura.detected ? t("USB Aura · обнаружен") : t("USB Aura · не найден");
     const latest = samples.at(-1);
     const status = get("status");
     const hasReading = latest && series.some(([key]) => finite(latest[key]));
@@ -992,7 +1001,7 @@ async function refresh() {
     showPwm(fresh ? data.pwm_percent : null);
     status.dataset.state = healthy ? "online" : "pending";
     get("values").classList.toggle("stale", !healthy);
-    const statusText = healthy ? "На связи" : hasReading ? "Данные устарели" : "Ожидаем датчики";
+    const statusText = healthy ? t("На связи") : hasReading ? t("Данные устарели") : t("Ожидаем датчики");
     if (status.textContent !== statusText) status.textContent = statusText;
     const lastUpdate = get("last-update");
     lastUpdate.textContent = latest ? formatTime(latest.time) : "—";
@@ -1003,17 +1012,17 @@ async function refresh() {
   } catch (error) {
     console.error("Panel rendering failed", error);
     get("status").dataset.state = "pending";
-    get("status").textContent = "Ошибка отображения данных";
+    get("status").textContent = t("Ошибка отображения данных");
   }
   setTimeout(refresh, 5000);
   refreshDay();
 }
 
 const lcdProfiles = {
-  default: "Исходный профиль дисплея.",
-  observed_off: "Настройки совпадают с показаниями после выключения LCD.",
-  off: "В настройках контроллера дисплей выключен.",
-  unknown: "Контроллер вернул неизвестный профиль. Управление дисплеем недоступно."
+  default: t("Исходный профиль дисплея."),
+  observed_off: t("Настройки совпадают с показаниями после выключения LCD."),
+  off: t("В настройках контроллера дисплей выключен."),
+  unknown: t("Контроллер вернул неизвестный профиль. Управление дисплеем недоступно.")
 };
 let lcdPowerBusy = false;
 async function updateLcdPower(action = "read") {
@@ -1025,7 +1034,7 @@ async function updateLcdPower(action = "read") {
   lcdPowerBusy = true;
   on.disabled = off.disabled = refreshButton.disabled = true;
   const feedback = get("lcd-power-feedback");
-  if (writing) feedback.textContent = action === "on" ? "Восстанавливаем стандартную заставку…" : "Отправляем команду выключения…";
+  if (writing) feedback.textContent = action === "on" ? t("Восстанавливаем стандартную заставку…") : t("Отправляем команду выключения…");
   try {
     const options = {signal: AbortSignal.timeout(30000), cache: "no-store"};
     if (writing) Object.assign(options, {method: "POST", headers: {"Content-Type": "application/json"},
@@ -1033,28 +1042,28 @@ async function updateLcdPower(action = "read") {
     const response = await fetch(writing ? "/api/lcd" : "/api/lcd/power", options);
     const data = await response.json();
     const partial = writing && action === "on" && !response.ok && data.outcome === "animation_unconfirmed";
-    if (!response.ok && !partial) throw new Error(data.error || "Служба LCD недоступна.");
+    if (!response.ok && !partial) throw new Error(t(data.error) || t("Служба LCD недоступна."));
     if (!Object.hasOwn(lcdProfiles, data.profile) || !finite(data.checked_at)) {
-      throw new Error("Служба вернула неполные данные.");
+      throw new Error(t("Служба вернула неполные данные."));
     }
     get("lcd-status").textContent = lcdProfiles[data.profile];
-    get("lcd-read-time").textContent = "Прочитано в " + formatTime(data.checked_at) + " · " + data.firmware;
+    get("lcd-read-time").textContent = t("Прочитано в ") + formatTime(data.checked_at) + " · " + data.firmware;
     off.disabled = !(data.can_off === true && data.profile === "default");
     on.disabled = !(data.can_on === true && data.profile !== "unknown");
-    on.textContent = data.profile === "default" ? "Вернуть стандартную заставку" : "Включить LCD";
+    on.textContent = data.profile === "default" ? t("Вернуть стандартную заставку") : t("Включить LCD");
     if (partial) {
-      feedback.textContent = "Контроллер не подтвердил выбор заставки. Чтобы повторить выбор, обновите состояние.";
+      feedback.textContent = t("Контроллер не подтвердил выбор заставки. Чтобы повторить выбор, обновите состояние.");
     } else if (writing && action === "on") {
-      feedback.textContent = "Контроллер подтвердил команды выбора стандартной заставки.";
+      feedback.textContent = t("Контроллер подтвердил команды выбора стандартной заставки.");
     } else if (writing) {
-      feedback.textContent = data.outcome === "already_off_profile" ? "Профиль уже установлен. Повторная команда не понадобилась."
-        : "Команда отправлена один раз. Настройки повторно прочитаны.";
+      feedback.textContent = data.outcome === "already_off_profile" ? t("Профиль уже установлен. Повторная команда не понадобилась.")
+        : t("Команда отправлена один раз. Настройки повторно прочитаны.");
     }
   } catch (error) {
-    const message = error instanceof TypeError || error.name === "TimeoutError" ? "Нет связи со службой LCD." : error.message;
-    get("lcd-status").textContent = "Состояние не подтверждено. " + message;
+    const message = error instanceof TypeError || error.name === "TimeoutError" ? t("Нет связи со службой LCD.") : error.message;
+    get("lcd-status").textContent = t("Состояние не подтверждено. ") + message;
     get("lcd-read-time").textContent = "";
-    feedback.textContent = writing ? "Автоповтора нет. Обновите состояние перед следующей попыткой." : "";
+    feedback.textContent = writing ? t("Автоповтора нет. Обновите состояние перед следующей попыткой.") : "";
   } finally {
     refreshButton.disabled = false;
     lcdPowerBusy = false;
@@ -1068,31 +1077,36 @@ get("lcd-refresh").onclick = () => updateLcdPower();
 let slides = [], currentSlide = 0, slideTimer = null, mediaGeneration = 0, importing = false;
 let previewModeChosen = false;
 // Persist Blobs in IndexedDB, not expiring object URLs or localStorage.
-let mediaDBPromise, saveQueue = Promise.resolve();
+let mediaDBPromise, mediaTask, saveQueue = Promise.resolve();
+const slidePlurals = new Intl.PluralRules(panelLanguage.locale);
+function slideCount(count) {
+  const form = slidePlurals.select(count);
+  return count + " " + (form === "one" ? t("слайд") : form === "few" ? t("слайда") : t("слайдов"));
+}
 function mediaDB() {
   if (!mediaDBPromise) mediaDBPromise = new Promise((resolve,reject) => {
     const request = indexedDB.open("ryujin-media-v1",1);
     request.onupgradeneeded = () => request.result.createObjectStore("library");
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("Хранилище заблокировано другой вкладкой"));
+    request.onblocked = () => reject(new Error(t("Хранилище заблокировано другой вкладкой")));
   });
   return mediaDBPromise;
 }
 function saveMedia() {
   const snapshot = {slides:slides.map(({blob,name,seconds}) => ({blob,name,seconds})),
     fit:get("media-fit").value, loop:get("media-loop").checked, current:currentSlide};
-  get("media-storage").textContent = "Сохранение файлов и настроек…";
+  get("media-storage").textContent = t("Сохранение файлов и настроек…");
   saveQueue = saveQueue.catch(() => {}).then(async () => {
     const db = await mediaDB();
     await new Promise((resolve,reject) => {
       const tx = db.transaction("library","readwrite");
       tx.objectStore("library").put(snapshot,"current");
       tx.oncomplete = resolve;
-      tx.onerror = tx.onabort = () => reject(tx.error || new Error("Ошибка записи"));
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error(t("Ошибка записи")));
     });
-    get("media-storage").textContent = "Сохранено в этом браузере · " + snapshot.slides.length + " слайдов";
-  }).catch(error => { get("media-storage").textContent = "Не сохранено: " + error.message + ". Не закрывай страницу."; });
+    get("media-storage").textContent = t("Сохранено в этом браузере · ") + slideCount(snapshot.slides.length);
+  }).catch(error => { get("media-storage").textContent = t("Не сохранено: ") + error.message + t(". Не закрывай страницу."); });
 }
 async function restoreMedia() {
   importing = true; get("media-files").disabled = true;
@@ -1103,11 +1117,11 @@ async function restoreMedia() {
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
     });
     if (state) {
-      if (!Array.isArray(state.slides) || state.slides.length > 10) throw new Error("Некорректная библиотека");
+      if (!Array.isArray(state.slides) || state.slides.length > 10) throw new Error(t("Некорректная библиотека"));
       let total = 0;
       for (const item of state.slides) {
-        if (!(item.blob instanceof Blob) || typeof item.name !== "string") throw new Error("Повреждённый файл");
-        total += item.blob.size; if (total > 30*1024*1024) throw new Error("Превышен размер библиотеки");
+        if (!(item.blob instanceof Blob) || typeof item.name !== "string") throw new Error(t("Повреждённый файл"));
+        total += item.blob.size; if (total > 30*1024*1024) throw new Error(t("Превышен размер библиотеки"));
         const slide = await loadLocalImage(new File([item.blob],item.name,{type:item.blob.type}));
         slide.seconds = Math.min(300,Math.max(1,Math.round(Number(item.seconds)||5))); slides.push(slide);
       }
@@ -1116,11 +1130,11 @@ async function restoreMedia() {
       currentSlide = Number.isInteger(state.current) ? Math.max(0,Math.min(state.current,slides.length-1)) : 0;
       if (slides.length && !previewModeChosen) get("animation").value = "media";
     }
-    get("media-storage").textContent = "Библиотека готова · " + slides.length + " слайдов";
-    get("media-feedback").textContent = slides.length ? "Слайд-шоу готово к запуску." : "Выбери изображения для слайд-шоу.";
+    get("media-storage").textContent = t("Библиотека готова · ") + slideCount(slides.length);
+    get("media-feedback").textContent = slides.length ? t("Слайд-шоу готово к запуску.") : t("Выбери изображения для слайд-шоу.");
   } catch(error) {
     slides.forEach(s => URL.revokeObjectURL(s.url)); slides = [];
-    get("media-storage").textContent = "Не удалось восстановить: " + error.message + ". Сохранённая копия не перезаписана.";
+    get("media-storage").textContent = t("Не удалось восстановить: ") + error.message + t(". Сохранённая копия не перезаписана.");
   } finally { importing = false; get("media-files").disabled = false; renderSlides(); previewScene(); }
 }
 function stopSlideshow() {
@@ -1154,15 +1168,15 @@ function renderSlides() {
     const thumb = document.createElement("img"); thumb.src = slide.url; thumb.alt = "";
     const name = document.createElement("span"); name.className = "slide-name"; name.textContent = slide.name;
     const duration = document.createElement("input"); duration.type = "number"; duration.min = "1"; duration.max = "300"; duration.value = slide.seconds;
-    duration.setAttribute("aria-label", "Секунд для " + slide.name);
+    duration.setAttribute("aria-label", t("Секунд для ") + slide.name);
     duration.oninput = () => { if (!duration.validity.valid || duration.value === "") return; stopSlideshow(); slide.seconds = Math.min(300, Math.max(1, Math.round(Number(duration.value)))); saveMedia(); };
     duration.onchange = () => { duration.value = slide.seconds; };
     row.append(thumb, name, duration);
     for (const [title, label, run, disabled] of [
-      ["Показать", "Показать " + slide.name, () => { currentSlide = index; }, false],
-      ["↑", "Выше " + slide.name, () => { [slides[index-1],slides[index]] = [slides[index],slides[index-1]]; currentSlide = index-1; }, index === 0],
-      ["↓", "Ниже " + slide.name, () => { [slides[index+1],slides[index]] = [slides[index],slides[index+1]]; currentSlide = index+1; }, index === slides.length-1],
-      ["×", "Убрать " + slide.name, () => { URL.revokeObjectURL(slide.url); slides.splice(index,1); currentSlide = Math.min(index, Math.max(0,slides.length-1)); }, false]
+      [t("Показать"), t("Показать ") + slide.name, () => { currentSlide = index; }, false],
+      ["↑", t("Выше ") + slide.name, () => { [slides[index-1],slides[index]] = [slides[index],slides[index-1]]; currentSlide = index-1; }, index === 0],
+      ["↓", t("Ниже ") + slide.name, () => { [slides[index+1],slides[index]] = [slides[index],slides[index+1]]; currentSlide = index+1; }, index === slides.length-1],
+      ["×", t("Убрать ") + slide.name, () => { URL.revokeObjectURL(slide.url); slides.splice(index,1); currentSlide = Math.min(index, Math.max(0,slides.length-1)); }, false]
     ]) {
       const button = document.createElement("button"); button.textContent = title; button.setAttribute("aria-label",label); button.disabled = disabled || importing;
       button.onclick = () => { stopSlideshow(); run(); renderSlides(); previewScene(); saveMedia(); }; row.append(button);
@@ -1174,48 +1188,49 @@ function renderSlides() {
   showSlide();
 }
 async function loadLocalImage(file) {
-  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error("неподдерживаемый формат");
-  if (file.size > 10 * 1024 * 1024) throw new Error("файл больше 10 МБ");
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error(t("неподдерживаемый формат"));
+  if (file.size > 10 * 1024 * 1024) throw new Error(t("файл больше 10 МБ"));
   const url = URL.createObjectURL(file);
   const picture = new Image();
   try {
     await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => { picture.src = ""; reject(new Error("истекло время чтения")); }, 8000);
+      const timeout = setTimeout(() => { picture.src = ""; reject(new Error(t("истекло время чтения"))); }, 8000);
       picture.onload = () => { clearTimeout(timeout); resolve(); };
-      picture.onerror = () => { clearTimeout(timeout); reject(new Error("изображение не читается")); };
+      picture.onerror = () => { clearTimeout(timeout); reject(new Error(t("изображение не читается"))); };
       picture.src = url;
     });
-    if (picture.naturalWidth * picture.naturalHeight > 16000000) throw new Error("размер изображения больше 16 мегапикселей");
+    if (picture.naturalWidth * picture.naturalHeight > 16000000) throw new Error(t("размер изображения больше 16 мегапикселей"));
     return {url, blob:file, name:file.name, bytes:file.size, seconds:5};
   } catch (error) { URL.revokeObjectURL(url); throw error; }
 }
-get("media-files").onchange = async event => {
+get("media-files").onchange = event => { mediaTask = importMedia(event.target); };
+async function importMedia(input) {
   stopSlideshow(); importing = true;
-  const generation = ++mediaGeneration, files = [...event.target.files], messages = [];
-  event.target.disabled = true; renderSlides();
-  get("media-feedback").textContent = "Чтение локальных файлов…";
+  const generation = ++mediaGeneration, files = [...input.files], messages = [];
+  input.disabled = true; renderSlides();
+  get("media-feedback").textContent = t("Чтение локальных файлов…");
   for (const file of files) {
     if (generation !== mediaGeneration) break;
     try {
-      if (slides.length >= 10) throw new Error("максимум 10 слайдов");
-      if (slides.reduce((n,s) => n+s.bytes,0) + file.size > 30*1024*1024) throw new Error("общий лимит 30 МБ");
+      if (slides.length >= 10) throw new Error(t("максимум 10 слайдов"));
+      if (slides.reduce((n,s) => n+s.bytes,0) + file.size > 30*1024*1024) throw new Error(t("общий лимит 30 МБ"));
       const slide = await loadLocalImage(file);
       if (generation !== mediaGeneration) { URL.revokeObjectURL(slide.url); break; }
       slides.push(slide);
     } catch (error) { messages.push(file.name + ": " + error.message); }
   }
-  importing = false; event.target.disabled = false; event.target.value = "";
+  importing = false; input.disabled = false; input.value = "";
   if (generation !== mediaGeneration) return;
   renderSlides(); previewScene(); saveMedia();
-  get("media-feedback").textContent = "Слайдов: " + slides.length + ". Файлы остаются в браузере." + (messages.length ? "\n" + messages.join("\n") : "");
-};
+  get("media-feedback").textContent = t("Слайдов: ") + slides.length + t(". Файлы остаются в браузере.") + (messages.length ? "\n" + messages.join("\n") : "");
+}
 get("media-play").onclick = () => { if (!slides.length) return; stopSlideshow(); showSlide(); scheduleSlide(); };
 get("media-stop").onclick = stopSlideshow;
 get("media-fit").onchange = () => { showSlide(); saveMedia(); };
 get("media-loop").onchange = saveMedia;
 get("media-clear").onclick = () => {
   ++mediaGeneration; stopSlideshow(); slides.forEach(s => URL.revokeObjectURL(s.url)); slides = []; currentSlide = 0;
-  renderSlides(); previewScene(); get("media-feedback").textContent = "Список очищен. Исходные файлы не удалены."; saveMedia();
+  renderSlides(); previewScene(); get("media-feedback").textContent = t("Список очищен. Исходные файлы не удалены."); saveMedia();
 };
 window.addEventListener("pagehide", () => stopSlideshow());
 function previewScene() {
@@ -1230,39 +1245,48 @@ function previewScene() {
   get("sensor-preview").hidden = !sensor;
   box.hidden = sensor || (media && slides.length > 0);
   get("lcd-text").hidden = mode !== "text";
-  box.textContent = media ? "Выбери изображения ниже" : mode === "off" ? "LCD выключен · предпросмотр" :
+  box.textContent = media ? t("Выбери изображения ниже") : mode === "off" ? t("LCD выключен · предпросмотр") :
     mode === "text" ? get("lcd-text").value : mode === "clock" ?
-    new Date().toLocaleTimeString("ru-RU") + "\nЧасы браузера · макет" : "Анимация " + (Number(mode) + 1) + "\nВизуальный образец пока недоступен";
+    new Date().toLocaleTimeString(panelLanguage.locale) + t("\nЧасы браузера · макет") : t("Анимация ") + (Number(mode) + 1) + t("\nВизуальный образец пока недоступен");
 }
 get("animation").onchange = () => { previewModeChosen = true; previewScene(); };
 get("lcd-text").oninput = previewScene;
 function colorPreview() {
   get("color-preview").style.background = get("color").value;
-  get("color-label").textContent = get("color").value.toUpperCase() + " · только предпросмотр";
+  get("color-label").textContent = get("color").value.toUpperCase() + t(" · только предпросмотр");
 }
 get("color").oninput = colorPreview;
 for (const color of ["#426fff", "#62e5ef", "#ef496b", "#ffbd69", "#ffffff", "#000000"]) {
   const button = document.createElement("button");
   button.style.setProperty("--swatch", color);
-  button.setAttribute("aria-label", "Предпросмотр цвета " + color);
+  button.setAttribute("aria-label", t("Предпросмотр цвета ") + color);
   button.onclick = () => { get("color").value = color; colorPreview(); };
   get("swatches").append(button);
 }
 const draftKey = "ryujin-ui-draft-v1";
+const languageDraftKey = "ryujin-draft-on-language-change";
+function currentDraft() {
+  return {mode:get("animation").value, text:get("lcd-text").value, color:get("color").value};
+}
 get("save-draft").onclick = () => {
   try {
-    localStorage.setItem(draftKey, JSON.stringify({mode:get("animation").value, text:get("lcd-text").value, color:get("color").value}));
-    get("lcd-feedback").textContent = "Режим, текст и цвет сохранены. Статус сохранения файлов указан в библиотеке.";
-  } catch { get("lcd-feedback").textContent = "Браузер не разрешил сохранить черновик."; }
+    localStorage.setItem(draftKey, JSON.stringify(currentDraft()));
+    get("lcd-feedback").textContent = t("Режим, текст и цвет сохранены. Статус сохранения файлов указан в библиотеке.");
+  } catch { get("lcd-feedback").textContent = t("Браузер не разрешил сохранить черновик."); }
 };
 get("reset-draft").onclick = () => {
   previewModeChosen = true;
   get("animation").value = "monitor"; get("lcd-text").value = "RYUJIN II"; get("color").value = "#426fff";
   try { localStorage.removeItem(draftKey); } catch {}
-  previewScene(); colorPreview(); get("lcd-feedback").textContent = "Макет сброшен.";
+  previewScene(); colorPreview(); get("lcd-feedback").textContent = t("Макет сброшен.");
 };
 try {
-  const draft = JSON.parse(localStorage.getItem(draftKey));
+  let carried;
+  try {
+    carried = sessionStorage.getItem(languageDraftKey);
+    sessionStorage.removeItem(languageDraftKey);
+  } catch {}
+  const draft = JSON.parse(carried || localStorage.getItem(draftKey));
   if (draft && [...get("animation").options].some(o => o.value === draft.mode)) {
     get("animation").value = draft.mode;
     previewModeChosen = true;
@@ -1270,6 +1294,14 @@ try {
   if (typeof draft?.text === "string") get("lcd-text").value = draft.text.slice(0,96);
   if (/^#[0-9a-f]{6}$/i.test(draft?.color)) get("color").value = draft.color;
 } catch {}
+get("panel-language").onchange = async event => {
+  const picker = event.target, selected = picker.value;
+  picker.disabled = true;
+  await mediaTask;
+  await saveQueue;
+  try { sessionStorage.setItem(languageDraftKey, JSON.stringify(currentDraft())); } catch {}
+  panelLanguage.select(selected);
+};
 get("export-csv").onclick = async () => {
   const daily = dailyPeriod();
   const detail = daily && peakTime !== null ? peakData : null;
@@ -1280,7 +1312,7 @@ get("export-csv").onclick = async () => {
       if (!response.ok) throw new Error();
       blob = await response.blob();
     } catch {
-      dayError = "Не удалось скачать суточный CSV. Повторите попытку.";
+      dayError = t("Не удалось скачать суточный CSV. Повторите попытку.");
       draw();
       return;
     }
@@ -1339,7 +1371,7 @@ try {
 } catch {}
 selectView();
 previewScene(); colorPreview();
-restoreMedia();
+mediaTask = restoreMedia();
 setInterval(() => { if (get("animation").value === "clock") previewScene(); }, 1000);
 get("period").onchange = () => {
   clearPeak();
