@@ -127,7 +127,8 @@ def read_controller(payload, version=1, device_id=0):
     direct = ("Direct", 1)  # MODE_COLORS_PER_LED
     active_mode = modes[active] if active < len(modes) else ("", 0)
     layout = [(z["name"], z["leds"]) for z in zones]
-    complete = sum(count for _, count in layout) == color_count == led_count
+    complete = (sum(count for _, count in layout) == color_count == led_count
+                and all(z["minimum"] <= z["leds"] <= z["maximum"] for z in zones))
     direct_supported = modes.count(direct) == 1 and sum(m[0] == "Direct" for m in modes) == 1
     prefix = json.dumps([device_id, kind, identity, layout], ensure_ascii=True).encode()
     offset = 0

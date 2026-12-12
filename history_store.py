@@ -194,7 +194,9 @@ class HistoryStore:
             sample = dict(zip(COLUMNS, row))
             try:
                 sample["workload"] = json.loads(row[-1]) if row[-1] is not None else None
-            except json.JSONDecodeError:
+                if sample["workload"] is not None:
+                    json.dumps(sample["workload"], allow_nan=False)
+            except (ValueError, RecursionError, TypeError):
                 sample["workload"] = None
             samples.append(sample)
         if not any(row["time"] == stamp and row["cpu"] is not None for row in samples):

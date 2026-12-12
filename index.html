@@ -17,6 +17,7 @@
       </div>
       <nav class="nav" aria-label="Разделы панели">
         <a data-nav="overview" href="#overview" aria-current="page">Обзор</a>
+        <a data-nav="cooling" href="#cooling">Охлаждение</a>
         <a data-nav="hardware" href="#hardware">Оборудование</a>
         <a data-nav="lcd" href="#lcd">Экран LCD</a>
         <a data-nav="aura" href="#aura">Подсветка</a>
@@ -132,6 +133,33 @@
             <p class="muted" id="peak-description"></p>
             <ol id="peak-list"></ol>
           </details>
+        </div>
+      </section>
+
+      <section class="panel-view" data-view="cooling" id="cooling" aria-labelledby="cooling-title" hidden>
+        <header class="view-head">
+          <h1 class="view-title" id="cooling-title" tabindex="-1">Охлаждение</h1>
+          <div class="view-actions last-sample">CPU <b id="cool-cpu">—</b> · <span>Жидкость</span> <b id="cool-liquid">—</b></div>
+        </header>
+        <div class="view-content">
+          <div class="cool-note">
+            <strong id="cool-mode">Предпросмотр</strong>
+            <span id="cool-explain">Запись отключена на сервере. Настройки остаются в браузере.</span>
+          </div>
+          <div id="cool-cards"></div>
+          <div class="toolbar">
+            <div class="controls">
+              <button type="button" id="cool-save">Сохранить черновик</button>
+              <button type="button" id="cool-copy" disabled>Скопировать текущий PWM</button>
+            </div>
+            <span class="muted" role="status" id="cool-feedback"></span>
+          </div>
+          <article class="chart-panel card">
+            <h2>Фактический PWM за 5 минут</h2>
+            <canvas id="cool-plot" role="img" aria-label="История PWM по трём каналам"></canvas>
+            <div class="legend" id="cool-legend"></div>
+            <p class="chart-note muted">У вентиляторов радиатора общий PWM. Обороты показаны по разъёмам 1–4.</p>
+          </article>
         </div>
       </section>
 
@@ -351,7 +379,7 @@ function rgbButton(label, accessible, action) {
   return b;
 }
 async function setLighting(zone, color, deviceName) {
-  if (rgbWriting) return;
+  if (rgbWriting || rgbReading || get("rgb-actions").disabled) return;
   rgbWriting = true;
   ++rgbGeneration;
   get("rgb-actions").disabled = get("rgb-refresh").disabled = true;
@@ -460,6 +488,7 @@ async function refreshZones(force = false) {
   if (rgbWriting || (rgbReading && !force)) return;
   const generation = ++rgbGeneration;
   rgbReading = true;
+  get("rgb-actions").disabled = true;
   const button = get("rgb-refresh"), status = get("rgb-status"), list = get("rgb-list");
   button.disabled = true;
   try {
@@ -593,7 +622,10 @@ let displayedWorkloadRow = null;
 function drawWorkload(row) {
   if (row === displayedWorkloadRow) return;
   displayedWorkloadRow = row;
-  const load = row.workload;
+  const validList = items => Array.isArray(items) && items.every(e => e && typeof e.name === "string");
+  const data = row.workload;
+  const load = finite(data?.start) && Math.abs(data.start) <= 8.64e12 &&
+    validList(data.processes) && validList(data.vms) ? data : null;
   get("workload-lists").hidden = !load;
   get("workload-note").hidden = !load;
   if (!load) {
@@ -926,7 +958,7 @@ function draw() {
   peakNote.hidden = !cpuPeak || zoom;
   drawSelectedPeak();
   for (const [key, value] of valueNodes) {
-    const number = latest?.[key];
+    const number = liveSample?.[key];
     const temp = key === "liquid" || key === "cpu";
     const format = n => temp ? temperatureFormat.format(n) : Math.round(n).toString();
     value.textContent = finite(number) ? format(number) : "—";
@@ -962,7 +994,137 @@ function draw() {
       t("В этом интервале пока нет записанного PWM.");
   }
 }
+// Cooling drafts never travel with polling. Only a separate, confirmed click can POST.
+const coolingKey = "ryujin-fixed-pwm-v1";
+const coolingRows = new Map();
+let liveSample = null, liveDuty = null, limits = {}, coolingBusy = false, liveExpiry;
+let draft = {};
+try { draft = JSON.parse(localStorage.getItem(coolingKey)) || {}; } catch {}
+const validDuty = n => Number.isInteger(n) && n > 0 && n <= 100;
+for (const [field, label, color] of pwmSeries) {
+  const key = field.replace("_pwm_pct", "");
+  const card = document.createElement("article");
+  card.className = "card cool-card";
+  card.style.setProperty("--channel", color);
+  const heading = document.createElement("h2"), current = document.createElement("b");
+  heading.textContent = label;
+  current.id = "cool-now-" + key;
+  const rpm = document.createElement("p"), labelRow = document.createElement("label");
+  rpm.className = "muted";
+  rpm.id = "cool-rpm-" + key;
+  const slider = document.createElement("input"), number = document.createElement("input");
+  slider.type = "range"; number.type = "number";
+  for (const input of [slider, number]) {
+    input.id = "cool-" + key + "-" + input.type;
+    input.min = "1"; input.max = "100"; input.step = "1";
+    input.setAttribute("aria-label", label + " · " + t("Целевой PWM") + " %");
+  }
+  const apply = document.createElement("button");
+  apply.type = "button"; apply.disabled = true;
+  apply.id = "cool-apply-" + key;
+  apply.textContent = t("Применить");
+  apply.setAttribute("aria-label", t("Применить") + " · " + label);
+  labelRow.htmlFor = number.id;
+  labelRow.append(t("Целевой PWM"), number, "%");
+  card.append(heading, current, rpm, labelRow, slider, apply);
+  get("cool-cards").append(card);
+  const row = {key, label, current, rpm, slider, number, apply, edited: false};
+  coolingRows.set(key, row);
+  if (validDuty(draft[key])) {
+    slider.value = number.value = draft[key];
+    row.edited = true;
+  } else { slider.disabled = true; number.placeholder = "—"; }
+  slider.oninput = () => { number.value = slider.value; number.oninput(); };
+  number.oninput = () => {
+    row.edited = true;
+    if (validDuty(number.valueAsNumber)) { slider.value = number.value; slider.disabled = false; }
+    get("cool-feedback").textContent = t("Черновик изменён");
+    renderCooling();
+  };
+  apply.onclick = () => applyCooling(row);
+}
+function renderCooling() {
+  const enabled = [...coolingRows.keys()].some(k => validDuty(limits[k]));
+  get("cool-mode").textContent = enabled ? t("Ручной режим") : t("Предпросмотр");
+  get("cool-explain").textContent = enabled ? t("Каждый канал требует отдельного подтверждения. Автовозврата нет.") :
+    t("Запись отключена на сервере. Настройки остаются в браузере.");
+  for (const k of ["cpu", "liquid"]) get("cool-" + k).textContent = degreesText(liveSample?.[k]);
+  for (const row of coolingRows.values()) {
+    const {key, current, rpm, number, slider, apply} = row;
+    const value = liveDuty?.[key], minimum = limits[key];
+    current.textContent = percentText(value) + " PWM";
+    const readings = key === "radiator" ? ["fan1","fan2","fan3","fan4"] : [key];
+    rpm.textContent = readings.map(k => rpmText(liveSample?.[k])).join(" / ") + t(" об/мин");
+    if (!row.edited && validDuty(value)) {
+      slider.value = number.value = value;
+      slider.disabled = false;
+    }
+    const allowed = validDuty(minimum);
+    apply.textContent = allowed ? t("Применить") + " · " + t("от ") + minimum + " %" : t("Запись отключена");
+    apply.disabled = coolingBusy || !allowed || !row.edited || !validDuty(value) ||
+      !validDuty(number.valueAsNumber) || number.valueAsNumber < minimum || value === number.valueAsNumber;
+  }
+  get("cool-copy").disabled = ![...coolingRows.keys()].some(k => validDuty(liveDuty?.[k]));
+  get("cool-save").disabled = ![...coolingRows.values()].every(r => validDuty(r.number.valueAsNumber));
+}
+function drawCooling() {
+  if (!get("cooling").hidden) {
+    const recent = samples.filter(s => s.time >= samples.at(-1).time - 300);
+    plot("cool-plot", "cool-legend", recent, pwmSeries, "%");
+  }
+}
+get("cool-copy").onclick = () => {
+  for (const row of coolingRows.values()) {
+    if (validDuty(liveDuty?.[row.key])) {
+      row.edited = true;
+      row.slider.disabled = false;
+      row.slider.value = row.number.value = liveDuty[row.key];
+    }
+  }
+  get("cool-feedback").textContent = t("Доступные значения скопированы в черновик.");
+  renderCooling();
+};
+get("cool-save").onclick = () => {
+  const values = [...coolingRows].map(([key,row]) => [key, row.number.valueAsNumber]);
+  if (!values.every(([,value]) => validDuty(value))) return;
+  try {
+    localStorage.setItem(coolingKey, JSON.stringify(Object.fromEntries(values)));
+    get("cool-feedback").textContent = t("Черновик сохранён в этом браузере.");
+  } catch { get("cool-feedback").textContent = t("Браузер не разрешил сохранить черновик."); }
+};
+async function applyCooling(row) {
+  if (row.apply.disabled || coolingBusy || !liveSample || document.hidden || get("cooling").hidden) return;
+  const expected = liveDuty[row.key], target = row.number.valueAsNumber, sample = liveSample.time;
+  if (!confirm(row.label + " · " + expected + " % → " + target + " % PWM\n" + t("Применить к устройству без автовозврата?"))) return;
+  coolingBusy = true; renderCooling();
+  const feedback = get("cool-feedback");
+  feedback.textContent = t("Проверяю PWM…");
+  try {
+    const response = await fetch("/api/cooling", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({channel:row.key, target, sample, expected, confirm:true}), signal:AbortSignal.timeout(10000)});
+    const data = await response.json();
+    feedback.textContent = response.ok && ["confirmed","unchanged"].includes(data.result) ?
+      row.label + " · " + t("Подтверждён PWM ") + target + " %" :
+      response.status === 409 || response.status === 403 ? t("Команда отклонена. Проверьте показания и ограничения.") :
+      t("PWM не подтверждён. Автоповтора нет.");
+  } catch { feedback.textContent = t("PWM не подтверждён. Автоповтора нет."); }
+  finally { coolingBusy = false; clearLive(); }
+}
+function clearLive() {
+  clearTimeout(liveExpiry);
+  liveSample = liveDuty = null;
+  showPwm(null);
+  for (const [key, node] of valueNodes) {
+    node.textContent = "—";
+    const preview = get("lcd-" + key);
+    if (preview) preview.textContent = "—";
+  }
+  get("values").classList.add("stale");
+  renderCooling();
+}
+clearLive();
 async function refresh() {
+  const started = performance.now();
   const url = statusCursor === null ? "/api/status" : "/api/status?after=" + encodeURIComponent(statusCursor);
   let data;
   try {
@@ -976,7 +1138,7 @@ async function refresh() {
     const status = get("status");
     status.dataset.state = retrying ? "pending" : "offline";
     status.textContent = retrying ? t("Повторяю запрос…") : t("Нет связи");
-    get("values").classList.add("stale");
+    clearLive();
     if (!retrying) {
       showPwm(null);
       get("lcd-device").textContent = t("LCD · нет связи");
@@ -996,9 +1158,22 @@ async function refresh() {
     const latest = samples.at(-1);
     const status = get("status");
     const hasReading = latest && series.some(([key]) => finite(latest[key]));
-    const fresh = latest && Date.now() / 1000 - latest.time < 20;
+    const age = (data.server_time ?? Date.now() / 1000) - latest?.time;
+    const elapsed = age + (performance.now() - started) / 1000;
+    const fresh = finite(age) && age >= 0 && elapsed < 20;
     const healthy = hasReading && fresh;
-    showPwm(fresh ? data.pwm_percent : null);
+    clearTimeout(liveExpiry);
+    limits = data.pwm_limits || {};
+    liveSample = healthy ? latest : null;
+    liveDuty = healthy ? data.pwm_percent : null;
+    if (healthy) liveExpiry = setTimeout(() => {
+      clearLive();
+      status.dataset.state = "pending";
+      status.textContent = t("Данные устарели");
+    }, (20 - elapsed) * 1000);
+    showPwm(liveDuty);
+    renderCooling();
+    drawCooling();
     status.dataset.state = healthy ? "online" : "pending";
     get("values").classList.toggle("stale", !healthy);
     const statusText = healthy ? t("На связи") : hasReading ? t("Данные устарели") : t("Ожидаем датчики");
@@ -1011,6 +1186,7 @@ async function refresh() {
     previewScene();
   } catch (error) {
     console.error("Panel rendering failed", error);
+    clearLive();
     get("status").dataset.state = "pending";
     get("status").textContent = t("Ошибка отображения данных");
   }
@@ -1047,6 +1223,7 @@ async function updateLcdPower(action = "read") {
       throw new Error(t("Служба вернула неполные данные."));
     }
     get("lcd-status").textContent = lcdProfiles[data.profile];
+    if (!writing) feedback.textContent = "";
     get("lcd-read-time").textContent = t("Прочитано в ") + formatTime(data.checked_at) + " · " + data.firmware;
     off.disabled = !(data.can_off === true && data.profile === "default");
     on.disabled = !(data.can_on === true && data.profile !== "unknown");
@@ -1076,6 +1253,7 @@ get("lcd-refresh").onclick = () => updateLcdPower();
 // Local-only media: no upload endpoint, no fetch, no hardware calls.
 let slides = [], currentSlide = 0, slideTimer = null, mediaGeneration = 0, importing = false;
 let previewModeChosen = false;
+let restoringLibrary = true, slideshowEnded = false;
 // Persist Blobs in IndexedDB, not expiring object URLs or localStorage.
 let mediaDBPromise, mediaTask, saveQueue = Promise.resolve();
 const slidePlurals = new Intl.PluralRules(panelLanguage.locale);
@@ -1094,6 +1272,7 @@ function mediaDB() {
   return mediaDBPromise;
 }
 function saveMedia() {
+  if (restoringLibrary) return;
   const snapshot = {slides:slides.map(({blob,name,seconds}) => ({blob,name,seconds})),
     fit:get("media-fit").value, loop:get("media-loop").checked, current:currentSlide};
   get("media-storage").textContent = t("Сохранение файлов и настроек…");
@@ -1110,6 +1289,7 @@ function saveMedia() {
 }
 async function restoreMedia() {
   importing = true; get("media-files").disabled = true;
+  get("media-fit").disabled = get("media-loop").disabled = true;
   try {
     const db = await mediaDB();
     const state = await new Promise((resolve,reject) => {
@@ -1135,7 +1315,11 @@ async function restoreMedia() {
   } catch(error) {
     slides.forEach(s => URL.revokeObjectURL(s.url)); slides = [];
     get("media-storage").textContent = t("Не удалось восстановить: ") + error.message + t(". Сохранённая копия не перезаписана.");
-  } finally { importing = false; get("media-files").disabled = false; renderSlides(); previewScene(); }
+  } finally {
+    restoringLibrary = importing = false;
+    get("media-fit").disabled = get("media-loop").disabled = get("media-files").disabled = false;
+    renderSlides(); previewScene();
+  }
 }
 function stopSlideshow() {
   if (slideTimer !== null) clearTimeout(slideTimer);
@@ -1156,7 +1340,9 @@ function scheduleSlide() {
   get("media-stop").disabled = false;
   slideTimer = setTimeout(() => {
     slideTimer = null;
-    if (currentSlide + 1 >= slides.length && !get("media-loop").checked) { stopSlideshow(); return; }
+    if (currentSlide + 1 >= slides.length && !get("media-loop").checked) {
+      stopSlideshow(); slideshowEnded = true; return;
+    }
     currentSlide = (currentSlide + 1) % slides.length;
     showSlide(); scheduleSlide();
   }, slides[currentSlide].seconds * 1000);
@@ -1179,7 +1365,7 @@ function renderSlides() {
       ["×", t("Убрать ") + slide.name, () => { URL.revokeObjectURL(slide.url); slides.splice(index,1); currentSlide = Math.min(index, Math.max(0,slides.length-1)); }, false]
     ]) {
       const button = document.createElement("button"); button.textContent = title; button.setAttribute("aria-label",label); button.disabled = disabled || importing;
-      button.onclick = () => { stopSlideshow(); run(); renderSlides(); previewScene(); saveMedia(); }; row.append(button);
+      button.onclick = () => { stopSlideshow(); slideshowEnded = false; run(); renderSlides(); previewScene(); saveMedia(); }; row.append(button);
     }
     list.append(row);
   });
@@ -1205,6 +1391,8 @@ async function loadLocalImage(file) {
 }
 get("media-files").onchange = event => { mediaTask = importMedia(event.target); };
 async function importMedia(input) {
+  if (restoringLibrary || importing) return;
+  const before = slides.length;
   stopSlideshow(); importing = true;
   const generation = ++mediaGeneration, files = [...input.files], messages = [];
   input.disabled = true; renderSlides();
@@ -1221,14 +1409,20 @@ async function importMedia(input) {
   }
   importing = false; input.disabled = false; input.value = "";
   if (generation !== mediaGeneration) return;
-  renderSlides(); previewScene(); saveMedia();
+  renderSlides(); previewScene();
+  if (slides.length > before) saveMedia();
   get("media-feedback").textContent = t("Слайдов: ") + slides.length + t(". Файлы остаются в браузере.") + (messages.length ? "\n" + messages.join("\n") : "");
 }
-get("media-play").onclick = () => { if (!slides.length) return; stopSlideshow(); showSlide(); scheduleSlide(); };
+get("media-play").onclick = () => {
+  if (!slides.length || importing) return;
+  if (slideshowEnded) currentSlide = 0;
+  slideshowEnded = false; stopSlideshow(); showSlide(); scheduleSlide();
+};
 get("media-stop").onclick = stopSlideshow;
 get("media-fit").onchange = () => { showSlide(); saveMedia(); };
 get("media-loop").onchange = saveMedia;
 get("media-clear").onclick = () => {
+  if (restoringLibrary) return;
   ++mediaGeneration; stopSlideshow(); slides.forEach(s => URL.revokeObjectURL(s.url)); slides = []; currentSlide = 0;
   renderSlides(); previewScene(); get("media-feedback").textContent = t("Список очищен. Исходные файлы не удалены."); saveMedia();
 };
@@ -1352,6 +1546,7 @@ function selectView(moveFocus = false) {
     window.scrollTo({top:0, behavior:"instant"});
   }
   if (current.id === "overview") { requestAnimationFrame(draw); refreshDay(); }
+  if (current.id === "cooling") requestAnimationFrame(drawCooling);
   if (current.id === "lcd") updateLcdPower();
   refreshInventory();
 }
@@ -1381,6 +1576,7 @@ get("period").onchange = () => {
   refreshDay(true);
 };
 window.addEventListener("resize", draw);
+window.addEventListener("resize", drawCooling);
 refresh();
 </script>
 </body>

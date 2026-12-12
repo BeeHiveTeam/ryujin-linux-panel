@@ -187,6 +187,10 @@ class HistoryTests(unittest.TestCase):
         self.store.save([{"time": self.now, "cpu": 60, "workload_json": '{"start":42}'}], self.now)
         self.assertEqual(self.store.peak_window(self.now, self.now)["samples"][0]["workload"], {"start": 42})
 
+    def test_nonfinite_workload_does_not_break_peak_json(self):
+        self.store.save([{"time": self.now, "cpu": 53, "workload_json": '{"start":1e999}'}], self.now)
+        self.assertIsNone(self.store.peak_window(self.now, self.now)["samples"][0]["workload"])
+
 
 if __name__ == "__main__":
     unittest.main()

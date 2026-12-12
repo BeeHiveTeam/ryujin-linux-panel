@@ -20,6 +20,8 @@ def decode_firmware(device_id, response):
 
 
 def verify_profile(device_id, firmware_reply, config_reply=None):
+    if device_id == LCD_ID and (len(firmware_reply) != 65 or firmware_reply[2] != 0):
+        raise ValueError('Incomplete Ryujin firmware report')
     firmware = decode_firmware(device_id, firmware_reply)
     expected = LCD_FIRMWARE if device_id == LCD_ID else AURA_FIRMWARE
     if firmware != expected:

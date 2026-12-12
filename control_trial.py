@@ -3,6 +3,7 @@ No cooling, reset, firmware, bulk uploads, startup replay or permanent permissio
 """
 import argparse
 import json
+import math
 import os
 import select
 import stat
@@ -18,7 +19,8 @@ from telemetry import sensors
 def check_cooling(reading):
     # Fail closed if essential telemetry is missing; these are trial stop limits,
     # not manufacturer operating limits or an autonomous cooling controller.
-    if not all(isinstance(reading.get(k), (int, float)) for k in ('cpu', 'liquid', 'pump')):
+    if not all(type(reading.get(k)) in (int, float) and math.isfinite(reading[k]) and reading[k] > 0
+               for k in ('cpu', 'liquid', 'pump')):
         raise ValueError('Essential telemetry unavailable')
     if reading['pump'] <= 0 or reading['liquid'] >= 45 or reading['cpu'] >= 85:
         raise ValueError('Trial refused by telemetry limits')
@@ -38,7 +40,7 @@ def send_trial(fd, device_id, packet):
             reply = os.read(fd, 65)
         except BlockingIOError:
             continue
-        if reply[:2] == bytes((0xec, packet[1] & 0x7f)):
+        if len(reply) == 65 and reply[:2] == bytes((0xec, packet[1] & 0x7f)):
             return 'matching-ack-not-visual-verification'
     raise OSError('No LCD acknowledgment; stopping without retry/reset')
 

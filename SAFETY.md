@@ -9,6 +9,14 @@ An explicit `on` request from either recognized off profile restores the exact p
 
 Lighting uses a separate connection to the loopback OpenRGB SDK. A user action can set a solid color or black on one recognized motherboard or memory zone. The backend checks the controller identity, zone layout, LED count and per-LED Direct mode before writing and reads back the SDK state. A separate action can switch an eligible lighting controller into Direct mode. Refresh and startup only read inventory. The panel exposes no OpenRGB save, resize or full-device write operation. The Kingston Fury DDR5 driver writes its cached colors to all installed modules on a zone update. On first use these cached colors can differ from the physical factory effect.
 
+## Manual PWM
+
+The supplied service has no enabled channels. Without explicit startup options, even a direct POST to `/api/cooling` fails before device lookup. Drafts are local to the browser. Startup, restoring drafts, polling and reconnection never send a PWM command.
+
+The experimental backend uses the [Linux hwmon driver](https://docs.kernel.org/hwmon/asus_rog_ryujin.html) for a single Ryujin II (0b05:1988). It requires both an explicit `--manual-pwm-min CHANNEL=PERCENT` argument per permitted channel (pump, internal, radiator) and separate OS write permission to the corresponding attribute. No service, installer or udev rule here grants those permissions. Keep the service unprivileged and accessible only to trusted local users. Confirmation in the UI is not authentication.
+
+The percentage is a site-specific validated minimum, not a recommended operating value. Do not opt in without validating cooling under sustained load, checking compatibility and arranging independent thermal protection. Fixed settings have no automatic rollback or active thermal supervision. The temperature checks use the existing trial limits and cannot guarantee cooling under future loads. One explicit request checks the last sample, identity, current readings and PWM, writes one attribute and checks its reported duty once. Missing readback leaves the state uncertain. No retry is attempted. Tests use synthetic files only.
+
 ## Structure
 - panel.py: HTTP handling, telemetry history, experimental scene orchestration and profile storage.
 - hardware.py: USB identity discovery, transport and unconditional write blockade.

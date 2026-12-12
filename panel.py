@@ -11,6 +11,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl
+import cooling
 import lcd_power
 from telemetry import sensors
 from workload import WorkloadSampler
@@ -26,6 +27,14 @@ ALTERNATE_TUNNEL_PORT = 28765
 HISTORY = deque(maxlen=360)
 LOCK = threading.Lock()
 CURRENT_PWM_PERCENT = None
+PWM_LIMITS = {}
+
+
+def latest_sample():
+    with LOCK:
+        return HISTORY[-1] if HISTORY else None
+
+
 ARCHIVE = HistoryStore(default_path())
 ARCHIVE_ERROR = False
 ARCHIVE_EXCEPTIONS = (OSError, sqlite3.Error)
@@ -112,20 +121,27 @@ def sample():
     workloads = WorkloadSampler()
     retry_at = 0
     while True:
-        reading = sensors()
+        try:
+            reading = sensors()
+        except (OSError, ValueError, ArithmeticError):
+            logging.exception("Sensor sample unavailable")
+            reading = {"time": time.time()}
         duty = reading.pop("pwm_percent", None)
         for channel, column in PWM_FIELDS.items():
             reading[column] = duty.get(channel) if duty else None
         with LOCK:
             CURRENT_PWM_PERCENT = duty
             HISTORY.append(reading)
-        workload = workloads.read(reading["time"])
-        if workload is None:
-            pending.append(reading)
-        else:
-            # Keep process details out of the frequently polled live-status response.
-            payload = json.dumps(workload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-            pending.append({**reading, "workload_json": payload})
+        record = reading
+        try:
+            workload = workloads.read(reading["time"])
+            if workload is not None:
+                # Keep process details out of the frequently polled live-status response.
+                payload = json.dumps(workload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                record = {**reading, "workload_json": payload}
+        except (OSError, ValueError, ArithmeticError, TypeError, RecursionError):
+            logging.exception("Workload sample unavailable")
+        pending.append(record)
         if time.monotonic() >= retry_at:
             try:
                 ARCHIVE.save(pending, time.time())
@@ -287,6 +303,13 @@ def accepts_gzip(header):
     return wildcard
 
 
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate JSON field")
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -343,6 +366,8 @@ class Handler(BaseHTTPRequestHandler):
             lcd_state = dict(LCD_STATE)
         self.reply_json(200, {
             "samples": readings, "after": matched, "oldest": oldest,
+            "server_time": time.time(),
+            "pwm_limits": PWM_LIMITS,
             "pwm_percent": pwm_percent, "archive_error": archive_error,
             "aura": device_status(AURA_ID), "lcd": {**device_status(LCD_ID), **lcd_state},
         })
@@ -422,11 +447,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.connection.settimeout(5)
-        if self.path not in {"/api/aura", "/api/lcd", "/api/openrgb/zone", "/api/openrgb/direct"}:
+        if self.path not in {"/api/aura", "/api/lcd", "/api/openrgb/zone", "/api/openrgb/direct", "/api/cooling"}:
             self.send_error(404)
             return
-        if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"]
-                or self.headers.get("Content-Type") != "application/json"):
+        if (not self.valid_host() or self.headers.get_all("Origin") != ["http://" + self.headers["Host"]]
+                or self.headers.get_all("Content-Type") != ["application/json"]):
             self.send_error(403)
             return
         try:
@@ -435,11 +460,17 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 1 <= length <= 1024:
                 raise ValueError
-            data = json.loads(self.rfile.read(length))
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError
+            data = json.loads(body, object_pairs_hook=unique_fields)
             if not isinstance(data, dict):
                 raise ValueError
-        except (ValueError, OSError):
+        except (ValueError, OSError, RecursionError):
             self.reply_json(400, {"error": "Некорректный запрос"})
+            return
+        if self.path == "/api/cooling":
+            self.reply_json(*cooling.apply(data, PWM_LIMITS, latest_sample))
             return
         try:
             value = parse_request(self.path, data)
@@ -478,6 +509,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--manual-pwm-min", action="append", default=[], metavar="CHANNEL=PERCENT")
+    args = parser.parse_args()
+    if args.manual_pwm_min and os.geteuid() == 0:
+        parser.error("Do not run PWM control as root")
+    PWM_LIMITS = cooling.parse_limits(args.manual_pwm_min)
     restore_history()
     threading.Thread(target=sample, daemon=True).start()
     threading.Thread(target=update_lcd, daemon=True).start()

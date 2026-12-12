@@ -12,3 +12,4 @@ temperature-history.json
 before-*/
 stage/
 check-ui.js
+/dist/

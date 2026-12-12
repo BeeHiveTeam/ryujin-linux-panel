@@ -88,7 +88,7 @@ def query(fd, request):
 def snapshot(fd):
     # Also separates an outstanding SET acknowledgement from fresh GET replies.
     fw = query(fd, FW_QUERY)
-    if fw[2:3] != b"\0" or fw[3:].split(b"\0", 1)[0] != FIRMWARE.encode("ascii"):
+    if len(fw) != 65 or not fw.startswith(b"\xec\x02\0" + FIRMWARE.encode("ascii") + b"\0"):
         raise ValueError("Эта прошивка Ryujin не поддерживается.")
     first = query(fd, SETTINGS_QUERY)
     second = query(fd, SETTINGS_QUERY)
@@ -110,7 +110,7 @@ def change_power(fd, packet, result):
     # A missing ACK or partial transfer never triggers another SET.
     try:
         if os.write(fd, packet) == len(packet):
-            result["ack"] = bool(wait_reply(fd, b"\xec\x5c", 1.5))
+            result["ack"] = len(wait_reply(fd, b"\xec\x5c", 1.5)) == 65
     except OSError:
         pass
     time.sleep(0.6)

@@ -1,0 +1,57 @@
+name: Check and package Ryujin Linux Panel
+on:
+  push:
+    branches: [main]
+    tags: ['v0.1.0-beta']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run hardware-independent tests
+        run: |
+          python3 -B -m unittest discover -s . -p 'test_*.py'
+          node --check tools/demo.js
+          node --check i18n.js
+      - name: Check offline demo and unpacked application
+        run: |
+          python3 tools/build_demo.py
+          python3 tools/build_deb.py
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --extract dist/*.deb "$RUNNER_TEMP/ryujin-test"
+          python3 -EsB "$RUNNER_TEMP/ryujin-test/usr/lib/ryujin-panel/panel.py" --help
+  publish:
+    if: github.ref == 'refs/tags/v0.1.0-beta'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and verify release assets
+        run: |
+          python3 tools/build_demo.py
+          python3 tools/build_deb.py
+          cd dist
+          dpkg-deb --extract ./*.deb "$RUNNER_TEMP/ryujin-release"
+          python3 -EsB "$RUNNER_TEMP/ryujin-release/usr/lib/ryujin-panel/panel.py" --help
+          sha256sum ryujin-panel_0.1.0-beta_all.deb ryujin-demo.html > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Publish beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "Ryujin Linux Panel v0.1.0-beta" \
+            --notes-file RELEASE.md dist/ryujin-panel_0.1.0-beta_all.deb \
+            dist/ryujin-demo.html dist/SHA256SUMS

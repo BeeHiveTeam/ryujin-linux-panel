@@ -67,6 +67,15 @@ class PwmTelemetryTests(unittest.TestCase):
         self.assertEqual(sample["cpu"], 42)
         self.assertNotIn("pwm_percent", sample)
 
+    def test_bad_rpm_and_multiple_controllers(self):
+        for invalid in ("-1", "9" * 400):
+            (self.cooler / "fan1_input").write_text(invalid)
+            self.assertIsNone(sensors(self.root)["pump"])
+        other = self.root / "hwmon2"
+        other.mkdir()
+        (other / "name").write_text("rog_ryujin")
+        self.assertNotIn("pwm_percent", sensors(self.root))
+
 
 if __name__ == "__main__":
     unittest.main()

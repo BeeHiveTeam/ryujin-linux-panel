@@ -67,6 +67,14 @@ def inventory_packets(payload, device=712, extra=()):
 
 
 class LightingTests(unittest.TestCase):
+    def test_impossible_zone_capacity_blocks_all_targets(self):
+        payload = model(counts=(2, 0))
+        prefix = string('Fury Slot 1')
+        bad = payload.replace(prefix + struct.pack('<4I', 1, 0, 2, 2),
+                              prefix + struct.pack('<4I', 1, 0, 1, 2))
+        self.assertNotEqual(bad, payload)
+        self.assertFalse(any('target' in z for z in sdk.read_controller(bad, 6, 712)['zones']))
+
     def test_sends_zone_only_and_reads_back_on_same_stable_id(self):
         before = model(segment=True)
         target = sdk.read_controller(before, 6, 712)['zones'][1]['target']

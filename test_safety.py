@@ -75,6 +75,20 @@ class SafetyTests(unittest.TestCase):
 
 
 class SamplerTests(unittest.TestCase):
+    def test_sampler_survives_sensor_and_workload_failures(self):
+        archived = []
+        with patch.object(panel, "HISTORY", panel.deque(maxlen=360)), patch.object(panel, "CURRENT_PWM_PERCENT", None), \
+                patch.object(panel, "sensors", side_effect=[OSError(), {"time": 6, "cpu": 45}]), \
+                patch.object(panel.time, "sleep", side_effect=(None, InterruptedError)), \
+                patch.object(panel, "WorkloadSampler") as sampler, self.assertLogs(level="ERROR"), \
+                patch.object(panel.ARCHIVE, "save", side_effect=lambda rows, now: archived.extend(rows)):
+            sampler.return_value.read.side_effect = [OSError(), {"start": float("nan")}]
+            with self.assertRaises(InterruptedError):
+                panel.sample()
+            self.assertEqual(len(archived), 2)
+            self.assertEqual(archived[-1]["cpu"], 45)
+            self.assertNotIn("workload_json", archived[-1])
+
     def test_live_pwm_and_archive_share_the_sample_and_keep_disconnect_null(self):
         duty = {"pump": 100, "internal": 0, "radiator": 63}
         readings = [{"time": 1, "pump": 2700, "pwm_percent": duty}, {"time": 6, "cpu": 45}]
@@ -153,6 +167,20 @@ class HTTPTests(unittest.TestCase):
         with patch.object(hardware.os, 'open') as opened:
             self.assertEqual(self.request({'mode': 'clock'}), 503)
             opened.assert_not_called()
+
+    def test_cooling_default_lock_and_ambiguous_request(self):
+        with patch.object(panel.cooling, "controller") as find:
+            self.assertEqual(self.request({"channel":"pump","target":99}, path="/api/cooling"), 403)
+            find.assert_not_called()
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        with patch.object(panel.lcd_power, "call_service") as service:
+            try:
+                conn.request("POST", "/api/lcd", '{"mode":"on","mode":"off"}',
+                             {"Host":"localhost:18765","Origin":"http://localhost:18765","Content-Type":"application/json"})
+                self.assertEqual(conn.getresponse().status, 400)
+                service.assert_not_called()
+            finally:
+                conn.close()
 
     def test_only_explicit_same_origin_lcd_power_requests_reach_service(self):
         with patch.object(panel.lcd_power, 'call_service', return_value=(200, {'profile': 'observed_off'})) as service:

@@ -1,15 +1,33 @@
 # Ryujin Linux Panel
 
-[Русский](README.ru.md)
+[Русский](README.ru.md) · [v0.1.0-beta](https://github.com/BeeHiveTeam/ryujin-linux-panel/releases/tag/v0.1.0-beta) · [Download offline demo](https://github.com/BeeHiveTeam/ryujin-linux-panel/releases/download/v0.1.0-beta/ryujin-demo.html) · [Safety](SAFETY.md)
 
-A local web panel for the ASUS ROG Ryujin II 360 on Linux. See what the cooling system was doing when the CPU temperature peaked, control individual lighting zones through OpenRGB, and switch the Ryujin display off or restore its stock animation. Fan and pump speeds are read-only.
+A local web panel for the ASUS ROG Ryujin II 360 on Linux. Inspect cooling at CPU temperature peaks, control individual lighting zones through OpenRGB and switch the Ryujin display off or restore its stock animation. Cooling is read-only by default.
 
-## Quick start
+![Ryujin Panel showing CPU and coolant temperatures, RPM and PWM across several simulated load spikes](docs/images/overview.png)
+
+**Try it without hardware.** Download the HTML demo above and open it in a browser. Select **24 hours → Choose a CPU peak** to compare a simulated workload with the cooling response. Try changing a lighting zone or a PWM value. Everything runs in the browser, including the simulated controls. The screenshots use demo data.
+
+| Cooling channels | OpenRGB zones |
+| --- | --- |
+| ![PWM drafts](docs/images/cooling.png) | ![Zone controls](docs/images/lighting.png) |
+
+## Install on Ubuntu 24.04
+
+Download [the Debian package](https://github.com/BeeHiveTeam/ryujin-linux-panel/releases/download/v0.1.0-beta/ryujin-panel_0.1.0-beta_all.deb) and [SHA256SUMS](https://github.com/BeeHiveTeam/ryujin-linux-panel/releases/download/v0.1.0-beta/SHA256SUMS) into the same empty directory. In that directory, verify the package and install it.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS && sudo apt install ./ryujin-panel_0.1.0-beta_all.deb
+```
+
+Run `ryujin-panel` as your regular user and open [127.0.0.1:18765](http://127.0.0.1:18765/). The package installs no background service or hardware permissions. For optional integrations and login startup use the source checkout below. Run one instance at a time. Install a newer package the same way after stopping the panel. Remove it with `sudo apt remove ryujin-panel`. This keeps your user data.
+
+## Run from source
 
 On the Linux host, run the following as your regular user. The monitoring panel uses Python 3.10 or later and its standard library.
 
 ```sh
-git clone https://github.com/BeeHiveTeam/ryujin-linux-panel.git ~/ryujin-panel
+git clone --branch v0.1.0-beta --depth 1 https://github.com/BeeHiveTeam/ryujin-linux-panel.git ~/ryujin-panel
 cd ~/ryujin-panel
 python3 panel.py
 ```
@@ -29,6 +47,7 @@ If port 18765 is busy on the laptop, use `-L 127.0.0.1:28765:127.0.0.1:18765` an
 | Section | What you can do |
 | --- | --- |
 | Overview | Read CPU and coolant temperatures, pump and fan RPM, and the reported PWM duty cycles. Select a CPU peak to inspect the original samples and recorded process and VM activity. Export an interval or a full day as CSV. |
+| Cooling | Compare measured PWM and RPM with a fixed PWM draft for the pump, internal fan and shared radiator controller. Saving a draft only changes browser storage. The [experimental manual backend](SAFETY.md#manual-pwm) is disabled in the supplied service. |
 | Hardware | View the board, memory modules, detected USB coolers, their drivers and the sensor channels Linux actually exposes. |
 | LCD display | Read the Ryujin II power profile, turn the screen off or request the built-in animation. Prepare images, GIFs and slideshows in a browser preview. |
 | Lighting | Set a solid color or turn off a populated motherboard or memory zone when the local OpenRGB controller supports Direct mode. |
@@ -107,6 +126,7 @@ python3 -m unittest discover -s . -p 'test_*.py'
 The tests simulate hardware I/O and use a temporary loopback HTTP port. With Node.js, Playwright Core (`playwright-core`) and Google Chrome available, run the browser checks from the same directory.
 
 ```sh
+python3 tools/build_demo.py
 node --test tools/test_*.cjs
 ```
 

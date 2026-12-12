@@ -133,6 +133,7 @@ class PowerTests(unittest.TestCase):
     def test_unknown_firmware_profile_unstable_or_short_state_never_written(self):
         modified = DEFAULT[:-1] + b'\x01'
         for replies, expected in (([b'\xec\x02\x00wrong'], 503),
+                                  ([FW[:18]], 503),
                                   ([FW, modified, modified], 409),
                                   ([FW, DARK, DEFAULT], 503),
                                   ([FW, DEFAULT[:-1], DEFAULT[:-1]], 503)):
